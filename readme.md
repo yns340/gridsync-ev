@@ -1,10 +1,51 @@
 # GridSync EV — Carbon-Aware Distributed EV Fleet Charging & Reconciliation API
 
 **Ders:** CENG 465 Distributed Computing\
-**Tür:** RESTful Web Service (Flask + PostgreSQL / SQLite)\
+**Tür:** RESTful Web Service (Flask + PostgreSQL, yerel testlerde SQLite)\
 **Ekip:** Yunus Recepoğlu (`23118080019`) & Kerem Kapısız (`22118080009`)
 
-GridSync EV, elektrikli araç filolarını yöneten depolar için geliştirilen; **karbon duyarlı şarj planlaması (plan versioning)** ve **kesintiye dayanıklı şarj oturumu mutabakatı (idempotent event handling)** sağlayan bir REST API'dir.
+GridSync EV, elektrikli araç filolarının şarj oturumlarını bağlantı kesildiğinde de doğru kaydetmek ve depo güç limitine göre düşük karbonlu şarj saatleri önermek için geliştirilen bir REST API'dir.
+
+## İlerleme ve görev paylaşımı
+
+**25 Aralık 2026 · `feature/kerem`** — Bu daldaki kodda Kerem’in ilk üç aşaması ve Yunus’un ilk aşaması tamamlandı. Sırada Kerem için raporlama, Yunus için kullanıcılar, depo limiti ve karbon verisi var.
+
+### Kerem Kapısız (`22118080009`) — PostgreSQL, istasyonlar, araçlar ve oturumlar
+
+Proje önerisindeki API numaraları 6–10, 14–16 ve 19–22.
+
+- [x] **Aşama 1 — PostgreSQL bağlantısı ve şema.** Flask, Supabase PostgreSQL’e bağlandı. `gridsync` şemasında `stations`, `vehicles`, `sessions` ve `session_events` oluşturuldu. Benzersiz `event_id` kısıtı aynı olayın ikinci kez kaydedilmesini engelliyor.
+- [x] **Aşama 2 — İstasyon ve araç yönetimi.** Yedi API uç noktasıyla istasyon gücü ve durumu, araç ataması, enerji ihtiyacı ve kalkış saati yönetiliyor. Araç silindiğinde eski oturumlar korunuyor.
+- [x] **Aşama 3 — Şarj olaylarının eşleştirilmesi.** İstasyon olay gönderebiliyor, kendi oturumlarını listeleyip ayrıntılarını görebiliyor. `STOP` önce gelirse kayıt bekliyor. Aynı olay tekrar geldiğinde yalnızca tekrar sayısı artıyor.
+- [ ] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/reports/carbon` ile hemen şarj ve akıllı plan karşılaştırılacak. `GET /api/statistics` tüketimi, aktif oturumları ve tekrarları gösterecek.
+- [ ] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyon simülatörüyle bağlantı kaybı, kaybolan yanıtlar, eşzamanlı istekler ve yeniden gönderim uçtan uca sınanacak.
+
+### Yunus Recepoğlu (`23118080019`) — Kimlik doğrulama, depo, karbon verisi ve planlayıcı
+
+Proje önerisindeki API numaraları 1–5, 11–13, 17–18 ve 23.
+
+- [x] **Aşama 1 — Flask, JWT ve rol denetimi.** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` ve `GET /api/health` hazır. Kerem’in eklediği uçlar da mevcut `@role_required` denetimini kullanıyor.
+- [ ] **Aşama 2 — Kullanıcılar, depo limiti ve karbon verisi.** `GET /api/users`, `GET/PUT /api/users/{id}`, `GET/PUT /api/depot` ve `POST /api/carbon-intensity` geliştirilecek.
+- [ ] **Aşama 3 — Karbon duyarlı planlayıcı ve sürüm takibi.** `POST /api/schedules/generate`, `GET /api/schedules/{station_id}` ve `GET /api/schedules/history` ile plan üretimi, geçerlilik süresi ve geçmiş sürümler yönetilecek.
+- [ ] **Aşama 4 — Kesinti simülasyonu ve eski planın reddi.** Kalkış saati değiştiğinde istasyonun bağlantı sonrası eski sürümü reddedip güncel planı alması sınanacak.
+- [ ] **Aşama 5 — Entegrasyon ve dokümantasyon.** Planlayıcının PostgreSQL entegrasyonu, uçtan uca testler ve OpenAPI/Swagger dokümantasyonu tamamlanacak.
+
+### Yunus için devir notu
+
+**İlk kontrol.** [Kurulum ve testler](#hızlı-kurulum-ve-yerel-testler) bölümündeki 23 testin tamamı geçti. Testler bellekte SQLite kullanır. Supabase bağlantısı gerekmez. İstasyon, araç ve oturum işlemlerini sağlayan 10 API uç noktası ayrıca geçici PostgreSQL tablolarında sınandı. Başlangıç ve bitiş birer kez tekrarlandığında sonuç iki olay, iki tekrar ve **18 kWh** oldu.
+
+**Ortak veritabanı.** Kendi `gridsync_yunus` rolünle [bağlantı adımlarını](#supabase-postgresql-bağlantısı) bir kez uygula. Kerem’in dört tablosu hazır. Plan tablolarından `stations.id` veya `vehicles.id` alanına dış anahtar tanımlayacaksan Kerem’le [PostgreSQL `REFERENCES` yetkisini](https://www.postgresql.org/docs/current/ddl-priv.html) kontrol et. [İzin betiği](sql/gridsync_access.sql) bu yetkiyi vermiyor.
+
+**Kodda nereden başlamalı?** [Modeller](models.py) planlayıcının kullanacağı verileri, [oturum servisi](services/session_service.py) ise sürüm kontrolünü ve sayaç okumalarının nasıl eşleştirildiğini gösteriyor.
+
+| Planlayıcı için hazır veri | Nasıl kullanılacak? |
+|---|---|
+| `Station.id`, `status`, `rated_power_kw` | İstasyon kimliği metindir. Durumu ve kW cinsinden güç sınırını dikkate al. |
+| `Vehicle.station_id`, `archived_at` | Arşivli araçları plan dışında bırak. `station_id` boşsa araç henüz bir istasyona atanmamıştır. |
+| `Vehicle.available_from`, `departure_time`, `required_energy_kwh` | Araç için UTC zaman aralığını ve gereken enerjiyi kWh cinsinden al. |
+| `Session.plan_version` | Sürüm isteğe bağlıdır. Aynı oturumdaki iki olayda eşleşmesi denetlenir. Yayımlanmış planla eşleştirme henüz yapılmıyor. |
+
+**Kerem’in karbon raporu için birlikte netleştirilecek konu.** Her iki planı aynı araç talepleri ve güç limitleriyle karşılaştırabilmek için plan sürümü bazında hangi verileri saklayacağımızı belirleyelim. Her zaman aralığında planlanan kWh, karbon yoğunluğu ve birimi, planın geçerlilik süresi (`expires_at`) ve karşılanamayan enerji (`shortfall`) gerekli. Kapanmış oturumların sayaç farkı gerçek tüketimi gösterir. Emisyon tahminini ise planın zaman aralıkları üzerinden hesaplayacağız.
 
 ---
 
@@ -36,54 +77,26 @@ gridsync_ev/
 
 ---
 
-## Hızlı Kurulum ve Çalıştırma
+## Hızlı kurulum ve yerel testler
 
-```bash
-# 1. Sanal ortamı oluştur ve aktif et
-python3 -m venv .venv
-source .venv/bin/activate
+Adımları proje kökünde uygula. İki seçenek de bağımlılıkları kurar ve ortak veritabanına bağlanmadan testleri çalıştırır.
 
-# 2. Bağımlılıkları yükle
-pip install -r requirements.txt
+**Windows PowerShell**
 
-# 3. İlk kurulumda alttaki Supabase bölümünü izle.
-# .env dosyan yoksa şablonu kopyala, rol ve adresi düzenle.
-test -f .env || cp .env.example .env
-python3 setup_db.py
-
-# 4. Uygulamayı başlat (macOS'ta 5000 portu AirPlay tarafından kullanılıyorsa 5001 kullan)
-PORT=5001 python3 app.py
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-*Varsayılan Admin Hesabı (ilk açılışta otomatik oluşur):* `admin@gridsync.local` / `Admin123!`
+**macOS veya Linux**
 
----
-
-## Geliştirme Aşamaları ve İlerleme Durumu
-
-### Yunus Recepoğlu (`23118080019`) — Auth, Depot, Carbon & Scheduler
-
-* **Sorumlu Endpoint'ler:** `1-5`, `11-13`, `17-18`, `23`
-
-
-* \[x\] **AŞAMA 1 — Çekirdek Altyapı, Auth & RBAC:** Flask kurulumu, SQLite/PostgreSQL uyumlu yapı, `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/health` ve `@role_required` decorator'ı. ✅
-* \[ \] **AŞAMA 2 — Kullanıcılar, Depo Limiti ve Karbon Verisi:** `GET/PUT /api/users`, `GET/PUT /api/depot`, `POST /api/carbon-intensity`.
-* \[ \] **AŞAMA 3 — Karbon Duyarlı Zamanlayıcı (Scheduler & Versioning):** `POST /api/schedules/generate`, `GET /api/schedules/{station_id}`, `GET /api/schedules/history` (`plan_version`, `expires_at`, `shortfall`).
-* \[ \] **AŞAMA 4 — Kesinti Simülasyonu ve Eski Plan Reddi:** Kalkış saati değişimi sonrası istasyonun eski sürümü reddedip güncel planı çekmesinin test edilmesi.
-* \[ \] **AŞAMA 5 — Entegrasyon ve Dokümantasyon:** PostgreSQL entegrasyonu, uçtan uca test ve OpenAPI/Swagger.
-
----
-
-### Kerem Kapısız (`22118080009`) — PostgreSQL, CRUD, Sessions & Reporting
-
-* **Sorumlu Endpoint'ler:** `6-10`, `14-16`, `19-22`
-
-
-* \[x\] **AŞAMA 1 — PostgreSQL Şeması ve Bağlantısı:** Supabase PostgreSQL bağlantısı doğrulandı. `models.py` içindeki `stations`, `vehicles`, `sessions` ve `session_events` tabloları `gridsync` şemasında oluşturuldu. `event_id` benzersizlik kısıtı test edildi. ✅
-* \[x\] **AŞAMA 2 — İstasyon ve Araç CRUD Servisleri:** `POST/GET/PUT /api/stations`, `POST/GET/PUT/DELETE /api/vehicles` (arşivleme dahil). ✅
-* \[x\] **AŞAMA 3 — Idempotent Session Event Yönetimi:** `POST /api/sessions/events`, `GET /api/sessions`, `GET /api/sessions/{id}` (sırasız gelen `START`/`STOP` eşleştirme ve tekrar eden `event_id` engelleme). ✅
-* \[ \] **AŞAMA 4 — Raporlama ve İstatistikler:** `GET /api/reports/carbon` (anlık vs. akıllı şarj karşılaştırması), `GET /api/statistics`.
-* \[ \] **AŞAMA 5 — Entegrasyon ve Kurtarma Testleri:** Kesinti sonrası tekrar/sırasız gönderim testleri ve dokümantasyon.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
 
 ---
 
@@ -91,8 +104,8 @@ PORT=5001 python3 app.py
 
 İstemciler Flask REST API'sine istek gönderir. Veritabanına Flask, SQLAlchemy üzerinden bağlanır. Supabase Data API ve Supabase Auth anahtarı gerekmez.
 
-1. Yönetici bir kez `gridsync` şemasını ve oturum açabilen `gridsync_kerem`, `gridsync_yunus` rollerini hazırlar. Her iki rolün bu şemada `USAGE` ve `CREATE` yetkisi olmalıdır.
-2. Her geliştirici kendi bilgisayarında `.env.example` dosyasını `.env` olarak kopyalar. Mevcut `.env` dosyasını koruyun. Supabase **Connect → Direct → Session pooler** ekranından proje kimliğini ve sunucuyu alın. Kendi rolünüzü kullanın. Örneğin Yunus için ilk kurulum satırı şöyledir.
+1. Ortak projede `gridsync` şeması ve `gridsync_kerem`, `gridsync_yunus` rolleri hazır. Yeni bir veritabanı kurulursa her iki role bu şemada `USAGE` ve `CREATE` yetkisi verilmelidir.
+2. Yerel `.env` dosyan yoksa `.env.example` dosyasını `.env` adıyla kopyala. Supabase **Connect → Direct → Session pooler** ekranındaki proje kimliğini `PROJECT_REF`, sunucuyu `POOLER_HOST` yerine yaz. Şablondaki rolü kendi rolünle değiştir. Yunus için ilk bağlantı satırı aşağıdaki gibidir.
 
    ```env
    DATABASE_URL=postgresql+psycopg2://gridsync_yunus.PROJECT_REF@POOLER_HOST:5432/postgres?sslmode=verify-full
@@ -108,13 +121,17 @@ PORT=5001 python3 app.py
 
 4. Bağlantı bilgisi parolayla birlikte yerel `.env` dosyasına kaydedilir. Boşsa `JWT_SECRET_KEY` üretilir. `.env` şifrelenmez. Bu dosyayı paylaşmayın ve Git'e eklemeyin. İki geliştiricinin yerel JWT anahtarları farklıysa her sunucuda ayrı giriş yapın.
 
-PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken tablo adını `gridsync.stations` gibi şemayla belirtin. `users` tablosunun sahibi Yunus olacaksa ilk uygulama açılışını kendi bağlantı ayarlarıyla Yunus yapmalıdır. `app.py` eksik tabloları ve admin yoksa varsayılan admini otomatik oluşturur. Ortak veritabanını kullanıma açmadan önce varsayılan yönetici parolasını değiştirin.
+### Uygulamayı başlatma
+
+`DATABASE_URL` tanımlı değilse uygulama yerel SQLite kullanır. PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken tablo adını `gridsync.stations` gibi şemayla belirtin.
+
+`setup_db.py` bağlantıyı ve izinleri hazırlar. `app.py` yüklendiğinde eksik tablolar ve yönetici yoksa varsayılan yönetici hesabı oluşturulur. `users` henüz yoksa ve sahibi Yunus olacaksa ilk başlatmayı Yunus kendi rolüyle yapmalıdır. Mevcut tabloların sahipliği değişmez. Ortak kullanımdan önce `app.py` içindeki varsayılan yönetici parolasını değiştirin.
+
+Windows PowerShell'de `.\.venv\Scripts\python.exe .\app.py`, macOS veya Linux'ta etkin sanal ortamda `PORT=5001 python app.py` çalıştırın. Sunucuyu `GET /api/health` ile kontrol edebilirsiniz.
 
 ### Aşama 1 kontrolleri
 
-Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel testleri çalıştırın. Testlerde geçici dosyalar ve bellekte SQLite kullanılır.
-
-Supabase üzerinde bir işlem içinde önce duruş, sonra başlangıç sayaç verileri kaydedildi. Oturum `PENDING` durumundan `CLOSED` durumuna geçti. Aynı `event_id` ile ikinci kayıt reddedildi ve deneme verileri geri alındı. Gelen iletileri oturumlarla eşleştirecek API, Aşama 3 kapsamındadır.
+Supabase üzerinde bir işlem içinde önce bitiş, sonra başlangıç sayaç verileri kaydedildi. Oturum `PENDING` durumundan `CLOSED` durumuna geçti. Veritabanı aynı `event_id` ile ikinci satırı reddetti ve deneme verileri geri alındı. Aşama 3'teki API aynı içerikle tekrar gelen bir olayı tanıyıp `200` döndürür.
 
 ## Aşama 2 — İstasyonlar ve araçlar
 

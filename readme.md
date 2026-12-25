@@ -19,10 +19,13 @@ gridsync_ev/
 ├── extensions.py           # SQLAlchemy (db) ve JWTManager (jwt) nesnelerini tek merkezde tanımlar (döngüsel import'u önler).
 ├── models.py               # User, Station, Vehicle, Session ve SessionEvent modellerini tanımlar.
 ├── tests/test_stage1.py    # Bağlantı ayarlarını ve veri kısıtlarını ortak veritabanına bağlanmadan sınar.
+├── tests/test_stage2.py    # JWT yetkilerini, istasyonları, araçları ve arşivlemeyi sınar.
 ├── auth_utils.py           # @role_required(...) yetki kontrol decorator'ını ve token'dan kullanıcı bilgisi okuyan yardımcı fonksiyonu içerir.
 ├── routes/
-│   ├── __init__.py         # routes klasörünü Python paketi olarak tanımlar.
-│   └── auth_routes.py      # /api/auth/register, /api/auth/login ve /api/auth/me endpoint'lerini yönetir.
+│   ├── auth_routes.py      # /api/auth/register, /api/auth/login ve /api/auth/me endpoint'lerini yönetir.
+│   ├── station_routes.py   # İstasyon kaydı, listeleme, güç ve durum güncellemeleri.
+│   ├── vehicle_routes.py   # Araç kaydı, atama, listeleme, güncelleme ve arşivleme.
+│   └── fleet_common.py     # İstasyon ve araç istekleri için ortak doğrulama ve kayıt işlemleri.
 ├── .env.example            # Gerekli ortam değişkenlerinin şablonudur (kopyalanıp .env yapılır).
 ├── .gitignore              # .venv, .env, *.db ve __pycache__ dosyalarının Git'e gitmesini engeller.
 └── requirements.txt        # Projede kullanılan Python kütüphanelerini listeler.
@@ -74,7 +77,7 @@ PORT=5001 python3 app.py
 
 
 * \[x\] **AŞAMA 1 — PostgreSQL Şeması ve Bağlantısı:** Supabase PostgreSQL bağlantısı doğrulandı. `models.py` içindeki `stations`, `vehicles`, `sessions` ve `session_events` tabloları `gridsync` şemasında oluşturuldu. `event_id` benzersizlik kısıtı test edildi. ✅
-* \[ \] **AŞAMA 2 — İstasyon ve Araç CRUD Servisleri:** `POST/GET/PUT /api/stations`, `POST/GET/PUT/DELETE /api/vehicles` (arşivleme dahil).
+* \[x\] **AŞAMA 2 — İstasyon ve Araç CRUD Servisleri:** `POST/GET/PUT /api/stations`, `POST/GET/PUT/DELETE /api/vehicles` (arşivleme dahil). ✅
 * \[ \] **AŞAMA 3 — Idempotent Session Event Yönetimi:** `POST /api/sessions/events`, `GET /api/sessions`, `GET /api/sessions/{id}` (sırasız gelen `START`/`STOP` eşleştirme ve tekrar eden `event_id` engelleme).
 * \[ \] **AŞAMA 4 — Raporlama ve İstatistikler:** `GET /api/reports/carbon` (anlık vs. akıllı şarj karşılaştırması), `GET /api/statistics`.
 * \[ \] **AŞAMA 5 — Entegrasyon ve Kurtarma Testleri:** Kesinti sonrası tekrar/sırasız gönderim testleri ve dokümantasyon.
@@ -110,7 +113,43 @@ Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel t
 
 Supabase üzerinde bir işlem içinde önce duruş, sonra başlangıç sayaç verileri kaydedildi. Oturum `PENDING` durumundan `CLOSED` durumuna geçti. Aynı `event_id` ile ikinci kayıt reddedildi ve deneme verileri geri alındı. Gelen iletileri oturumlarla eşleştirecek API, Aşama 3 kapsamındadır.
 
-## Kerem için geliştirme notları
+## Aşama 2 — İstasyonlar ve araçlar
 
-1. **Route'ları Ekle:** `routes/` klasörü altına `station_routes.py`, `vehicle_routes.py`, `session_routes.py` gibi kendi blueprint dosyalarını aç ve `app.py` içinde `app.register_blueprint(...)` ile kaydet.
-2. **Yetkilendirme:** Endpoint'lerini korumak için `from auth_utils import role_required` yazıp `@role_required("admin", "fleet_manager")` şeklinde hazır decorator'ı kullanabilirsin.
+Her istekte `Authorization: Bearer <access_token>` başlığı kullanılır. JSON gövdesi için `Content-Type: application/json` gönderilir. `station` rolünün aşağıdaki yönetim işlemlerine erişimi yoktur.
+
+| No | İstek | İzin verilen roller | Başarılı sonuç |
+|---|---|---|---|
+| 6 | `POST /api/stations` | admin | 201, yeni istasyon |
+| 7 | `GET /api/stations` | admin, fleet_manager | 200, istasyon listesi |
+| 8 | `PUT /api/stations/{id}` | admin | 200, güncel istasyon |
+| 9 | `POST /api/vehicles` | admin, fleet_manager | 201, yeni araç |
+| 10 | `GET /api/vehicles` | admin, fleet_manager | 200, aktif araç listesi |
+| 19 | `PUT /api/vehicles/{id}` | admin, fleet_manager | 200, güncel araç |
+| 20 | `DELETE /api/vehicles/{id}` | admin, fleet_manager | 204, boş yanıt |
+
+### Örnek akış
+
+1. Yönetici `POST /api/stations` ile istasyonu kaydeder. Varsayılan durum `ONLINE` olur. Diğer durumlar `OFFLINE` ve `MAINTENANCE` değerleridir. `history` kimliği plan geçmişi adresi için ayrılmıştır.
+
+   ```json
+   {"id": "ST-01", "name": "Ankara Depo", "rated_power_kw": 22}
+   ```
+
+2. Filo yöneticisi `POST /api/vehicles` ile aracı istasyona atar. `station_id` isteğe bağlıdır. Saat dilimi belirtilir ve yanıtlar UTC olarak döner. Kalkış zamanı başlangıçtan sonra olmalıdır. Güç pozitif olmalıdır. Enerji ihtiyacı sıfır olabilir. Her iki değer en fazla üç ondalık basamak kabul eder.
+
+   ```json
+   {
+     "plate_number": "06 EV 001",
+     "station_id": "ST-01",
+     "required_energy_kwh": 18.5,
+     "available_from": "2026-12-25T18:00:00+03:00",
+     "departure_time": "2026-12-26T07:30:00+03:00"
+   }
+   ```
+
+3. `PUT` yalnızca gönderilen alanları günceller. Örneğin `PUT /api/stations/ST-01` ile `{"rated_power_kw": 11}` gönderilebilir. Araç atamasını kaldırmak için `PUT /api/vehicles/{id}` ile `{"station_id": null}` gönderilir. Araç kimliği oluşturma yanıtındaki `id` değeridir.
+4. `DELETE` ilk çağrıda `archived_at` alanını doldurur. Tekrarında aynı tarih ve oturum geçmişi korunur. Arşivi görmek için `GET /api/vehicles?include_archived=true` kullanılır. Arşivlenmiş araç güncellenemez. Plakalar boşluksuz ve büyük harfle saklanır. Arşivdeki plaka da benzersiz kalır.
+
+PostgreSQL'de güncelleme ve arşivleme, ilgili satırı işlem sonuna kadar `FOR UPDATE` ile kilitler. Geçersiz girdi `400`, eksik veya geçersiz JWT `401`, yetkisiz rol `403`, bulunamayan kayıt `404`, kimlik veya plaka çakışması `409` döndürür.
+
+Her iki aşamanın testlerini ortak veritabanına bağlanmadan çalıştırmak için sanal ortamda `python -m unittest discover -s tests -v` komutunu kullanın.

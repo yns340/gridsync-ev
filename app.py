@@ -7,6 +7,8 @@ from config import Config
 from extensions import db, jwt
 from models import ROLE_ADMIN, User
 from routes.auth_routes import auth_bp
+from routes.station_routes import station_bp
+from routes.vehicle_routes import vehicle_bp
 
 DEFAULT_ADMIN_EMAIL = "admin@gridsync.local"
 DEFAULT_ADMIN_PASSWORD = "Admin123!"
@@ -50,6 +52,8 @@ def create_app(config_class=Config):
     register_jwt_error_handlers()
 
     app.register_blueprint(auth_bp)
+    app.register_blueprint(station_bp)
+    app.register_blueprint(vehicle_bp)
 
     @app.get("/api/health")
     def health():

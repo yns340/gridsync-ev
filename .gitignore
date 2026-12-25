@@ -1,8 +1,44 @@
+# Yerel bağlantı bilgileri ve anahtarlar
+.env
+.env.*
+!.env.example
+.flaskenv
+.pgpass
+pgpass.conf
+.supabase-ca.crt
+*.key
+*.pem
+*.p12
+*.pfx
+supabase/.temp/
+
+# Python ortamları, önbellek ve test çıktıları
 .venv/
 venv/
-.env
-.supabase-ca.crt
 __pycache__/
-*.pyc
-*.db
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Flask ve yerel veritabanı dosyaları
 instance/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.dump
+*.backup
+*.sql.gz
+*.log
+
+# Kişisel editör ve işletim sistemi ayarları
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

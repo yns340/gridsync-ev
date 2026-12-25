@@ -1,0 +1,862 @@
+{
+  "info": {
+    "name": "GridSync EV · Kerem | Aşama 2–4",
+    "description": "Yalnızca #6–10, #14–16 ve #19–22. Proje kökünde python -m postman.kerem çalıştırın. instance/kerem.postman_environment.json ortamını seçip koleksiyonun tamamını sırayla çalıştırın. Bütün veriler bu sunucunun geçici PostgreSQL tablolarına yazılır. Planlar örnek girdilerdir.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Aşama 2 · İstasyon ve araç",
+      "item": [
+        {
+          "name": "#6 · İstasyon çevrimiçi oluşturuldu",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{stationId}}\",\n  \"name\": \"Postman test istasyonu\",\n  \"rated_power_kw\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const guid = () => pm.variables.replaceIn('{{$guid}}');",
+                  "pm.variables.set('stationId', 'PM-' + guid());",
+                  "pm.variables.set('plate', 'EV' + guid().slice(0, 8).toUpperCase());",
+                  "pm.variables.set('sessionId', guid());",
+                  "pm.variables.set('startId', guid());",
+                  "pm.variables.set('stopId', guid());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"İstasyon çevrimiçi oluşturuldu\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: pm.variables.get('stationId'), rated_power_kw: 11, status: 'ONLINE' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#6 · Aynı istasyon kimliği ikinci kez kabul edilmez",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{stationId}}\",\n  \"name\": \"Postman test istasyonu\",\n  \"rated_power_kw\": 11\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#8 · Filo yöneticisi güç limitini değiştiremez",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations/{{stationId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rated_power_kw\": 44\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#8 · Yönetici istasyon gücünü 22 kW yaptı",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations/{{stationId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rated_power_kw\": 22\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Yönetici istasyon gücünü 22 kW yaptı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: pm.variables.get('stationId'), rated_power_kw: 22 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#7 · Güncel istasyon listede bir kez var",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Güncel istasyon listede bir kez var\", () => {",
+                  "    const data = pm.response.json();",
+                  "    const rows = data.filter(x => x.id === pm.variables.get('stationId'));",
+                  "    pm.expect(rows).to.have.lengthOf(1);",
+                  "    pm.expect(rows[0]).to.include({ rated_power_kw: 22, status: 'ONLINE' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#9 · Yeni aracın kimliği ve enerji ihtiyacı doğrulandı",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plate_number\": \"{{plate}}\",\n  \"station_id\": \"{{stationId}}\",\n  \"required_energy_kwh\": 15,\n  \"available_from\": \"2026-12-25T18:00:00+03:00\",\n  \"departure_time\": \"2026-12-25T21:00:00+03:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Yeni aracın kimliği ve enerji ihtiyacı doğrulandı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.be.a('number').above(0);",
+                  "    pm.expect(data).to.include({ plate_number: pm.variables.get('plate'), station_id: pm.variables.get('stationId'), required_energy_kwh: 15 });",
+                  "    pm.variables.set('vehicleId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#19 · Araç sayaç istasyonuna atandı ve talep güncellendi",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles/{{vehicleId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"required_energy_kwh\": 18,\n  \"station_id\": \"PM-METER\",\n  \"departure_time\": \"2026-12-25T20:30:00+03:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Araç sayaç istasyonuna atandı ve talep güncellendi\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: pm.variables.get('vehicleId'), required_energy_kwh: 18, station_id: 'PM-METER' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#10 · Araç listesinde yeni kalkış saati ve 18 kWh kayıtlı",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Araç listesinde yeni kalkış saati ve 18 kWh kayıtlı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    const row = data.find(x => x.id === pm.variables.get('vehicleId'));",
+                  "    pm.expect(row).to.include({ station_id: 'PM-METER', required_energy_kwh: 18, archived_at: null });",
+                  "    pm.expect(Date.parse(row.departure_time)).to.equal(Date.parse('2026-12-25T17:30:00Z'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aşama 3 · Sırasız iletim ve tekrarlar",
+      "item": [
+        {
+          "name": "#16 · Tekrar çalıştırma için başlangıç toplamları alındı",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/statistics?station_id=PM-METER"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tekrar çalıştırma için başlangıç toplamları alındı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.total_kwh).to.be.a('number');",
+                  "    pm.variables.set('baseline', data);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · STOP önce ulaştı, oturum henüz bekliyor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{stopId}}\",\n  \"event_type\": \"STOP\",\n  \"vehicle_id\": {{vehicleId}},\n  \"meter_kwh\": 118.125,\n  \"occurred_at\": \"2026-12-25T17:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"STOP önce ulaştı, oturum henüz bekliyor\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ event_id: pm.variables.get('stopId'), duplicate: false, retry_count: 0 });",
+                  "    pm.expect(data.session).to.include({ id: pm.variables.get('sessionId'), status: 'PENDING', energy_kwh: null });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Aynı STOP tekrar geldi, enerji henüz hesaplanmadı",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{stopId}}\",\n  \"event_type\": \"STOP\",\n  \"vehicle_id\": {{vehicleId}},\n  \"meter_kwh\": 118.125,\n  \"occurred_at\": \"2026-12-25T17:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Aynı STOP tekrar geldi, enerji henüz hesaplanmadı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ event_id: pm.variables.get('stopId'), duplicate: true, retry_count: 1 });",
+                  "    pm.expect(data.session).to.include({ id: pm.variables.get('sessionId'), status: 'PENDING', energy_kwh: null });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Geciken START ile oturum 18 kWh olarak kapandı",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{startId}}\",\n  \"event_type\": \"START\",\n  \"vehicle_id\": {{vehicleId}},\n  \"meter_kwh\": 100.125,\n  \"occurred_at\": \"2026-12-25T15:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Geciken START ile oturum 18 kWh olarak kapandı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ event_id: pm.variables.get('startId'), duplicate: false, retry_count: 0 });",
+                  "    pm.expect(data.session).to.include({ id: pm.variables.get('sessionId'), status: 'CLOSED', energy_kwh: 18 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Tekrar gelen START tüketimi değiştirmedi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{startId}}\",\n  \"event_type\": \"START\",\n  \"vehicle_id\": {{vehicleId}},\n  \"meter_kwh\": 100.125,\n  \"occurred_at\": \"2026-12-25T15:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tekrar gelen START tüketimi değiştirmedi\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ event_id: pm.variables.get('startId'), duplicate: true, retry_count: 1 });",
+                  "    pm.expect(data.session).to.include({ id: pm.variables.get('sessionId'), status: 'CLOSED', energy_kwh: 18 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Aynı kimlikle farklı sayaç değeri reddedildi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{stopId}}\",\n  \"event_type\": \"STOP\",\n  \"vehicle_id\": {{vehicleId}},\n  \"meter_kwh\": 120,\n  \"occurred_at\": \"2026-12-25T17:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#21 · İstasyonda bu oturum tek satır olarak görünüyor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"İstasyonda bu oturum tek satır olarak görünüyor\", () => {",
+                  "    const data = pm.response.json();",
+                  "    const rows = data.filter(x => x.id === pm.variables.get('sessionId'));",
+                  "    pm.expect(rows).to.have.lengthOf(1);",
+                  "    pm.expect(rows[0]).to.include({ status: 'CLOSED', energy_kwh: 18, station_id: 'PM-METER' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#22 · İki özgün olay ve iki tekrar korundu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{sessionId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"İki özgün olay ve iki tekrar korundu\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ energy_kwh: 18, start_meter_kwh: 100.125, stop_meter_kwh: 118.125 });",
+                  "    pm.expect(data.events).to.have.lengthOf(2);",
+                  "    pm.expect(data.events[0]).to.include({ event_id: pm.variables.get('startId'), event_type: 'START', retry_count: 1 });",
+                  "    pm.expect(data.events[1]).to.include({ event_id: pm.variables.get('stopId'), event_type: 'STOP', retry_count: 1 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aşama 2 ve 3 · Arşiv sonrası geçmiş",
+      "item": [
+        {
+          "name": "#20 · Araç arşivlendi, yanıt gövdesi boş",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles/{{vehicleId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));",
+                  "pm.test(\"Araç arşivlendi, yanıt gövdesi boş\", () => {",
+                  "    pm.expect(pm.response.text()).to.equal('');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#10 · Arşivlenen araç aktif listeden çıktı",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Arşivlenen araç aktif listeden çıktı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.map(x => x.id)).not.to.include(pm.variables.get('vehicleId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#22 · Arşivleme oturum geçmişini silmedi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{sessionId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Arşivleme oturum geçmişini silmedi\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: pm.variables.get('sessionId'), vehicle_id: pm.variables.get('vehicleId'), energy_kwh: 18 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aşama 4 · Ölçülen tüketim ve tahmini emisyonlar",
+      "item": [
+        {
+          "name": "#16 · İstasyon filo istatistiklerini okuyamaz",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/statistics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#16 · Yalnızca bir oturum, 18 kWh ve iki tekrar eklendi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/statistics?station_id=PM-METER"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Yalnızca bir oturum, 18 kWh ve iki tekrar eklendi\", () => {",
+                  "    const data = pm.response.json();",
+                  "    const before = pm.variables.get('baseline');",
+                  "    pm.expect(data.total_kwh - before.total_kwh).to.equal(18);",
+                  "    pm.expect(data.closed_sessions - before.closed_sessions).to.equal(1);",
+                  "    pm.expect(data.retries - before.retries).to.equal(2);",
+                  "    pm.expect(data.active_sessions).to.equal(before.active_sessions);",
+                  "    pm.expect(data.pending_sessions).to.equal(before.pending_sessions);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#15 · Eşit 10 kWh talep için örnek fark 4 kg CO₂e",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reports/carbon?plan_version=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Eşit 10 kWh talep için örnek fark 4 kg CO₂e\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ plan_version: 1, comparable: true, savings_kg_co2e: 4 });",
+                  "    pm.expect(data.immediate).to.include({ energy_kwh: 10, emissions_kg_co2e: 5, shortfall_kwh: 0 });",
+                  "    pm.expect(data.smart).to.include({ energy_kwh: 10, emissions_kg_co2e: 1, shortfall_kwh: 0 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#15 · Son örnek planda 2,5 kWh açık var, tasarruf hesaplanmadı",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reports/carbon"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Son örnek planda 2,5 kWh açık var, tasarruf hesaplanmadı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ plan_version: 2, comparable: false, savings_kg_co2e: null });",
+                  "    pm.expect(data.smart.shortfall_kwh).to.equal(2.5);",
+                  "    pm.expect(data.issues).to.include('energy_shortfall');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#15 · Olmayan sürüm için rapor üretilmedi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reports/carbon?plan_version=3"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

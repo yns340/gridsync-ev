@@ -84,14 +84,21 @@ PORT=5001 python3 app.py
 
 ### Kerem Kapısız (`22118080009`) — PostgreSQL, CRUD, Sessions & Reporting
 
-* **Sorumlu Endpoint'ler:** `6-10`, `14-16`, `19-22`
+Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve 19–22** numaralı 12 uç noktayı kapsıyor. 7. sayfadaki iş bölümüne göre kesinti sonrasında oturum kayıtlarının toparlanmasını ben göstereceğim. Plan güncelleme ve eski sürümün reddi Yunus’un senaryosunda.
 
+| Aşama | Uç nokta numaraları | Kapsam |
+|---|---|---|
+| 1 | — | PostgreSQL şeması ve örnek kayıtlar |
+| 2 | 6–8, 9–10, 19–20 | İstasyon ve araç işlemleri |
+| 3 | 14, 21–22 | Sayaç olayları, oturum listesi ve ayrıntıları |
+| 4 | 15–16 | Karbon karşılaştırması ve istatistikler |
+| 5 | Mevcut uç noktalar | Oturum ve rapor testleri, dokümantasyon ve kesinti sonrası kurtarma gösterimi |
 
 - [x] **Aşama 1 — PostgreSQL bağlantısı ve şema.** Flask, Supabase PostgreSQL’e bağlandı. `gridsync` şemasında `stations`, `vehicles`, `sessions` ve `session_events` oluşturuldu. Benzersiz `event_id` kısıtı aynı olayın ikinci kez kaydedilmesini engelliyor.
 - [x] **Aşama 2 — İstasyon ve araç yönetimi.** Yedi API uç noktasıyla istasyon gücü ve durumu, araç ataması, enerji ihtiyacı ve kalkış saati yönetiliyor. Araç silindiğinde eski oturumlar korunuyor.
 - [x] **Aşama 3 — Şarj olaylarının eşleştirilmesi.** İstasyon olay gönderebiliyor, kendi oturumlarını listeleyip ayrıntılarını görebiliyor. `STOP` önce gelirse kayıt bekliyor. Aynı olay tekrar geldiğinde yalnızca tekrar sayısı artıyor.
 - [x] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/statistics` ölçülen tüketimi, oturum durumlarını ve tekrarları topluyor. `GET /api/reports/carbon` aynı plan sürümünde hemen şarj ile akıllı şarjın tahmini emisyonlarını karşılaştırıyor.
-- [ ] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyon simülatörüyle bağlantı kaybı, kaybolan yanıtlar, eşzamanlı istekler ve yeniden gönderim uçtan uca sınanacak.
+- [ ] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyon simülatörüyle bağlantı kaybı, kaybolan yanıtlar, eşzamanlı istekler ve yeniden gönderim uçtan uca sınanacak. Oturumların ve raporların API dokümantasyonu tamamlanacak.
 
 #### Kerem’in son durumu · 25 Aralık 2026
 
@@ -104,6 +111,30 @@ PORT=5001 python3 app.py
 - `gridsync` şemasındaki dört operasyonel tabloya `carbon_report_inputs` eklendi. [İzin betiği](sql/gridsync_access.sql) iki geliştiriciye karşılıklı veri erişimi sağlıyor. Bu tablolara dış anahtar ekleneceğinde ilgili sütunların [`REFERENCES` yetkisini](https://www.postgresql.org/docs/current/ddl-priv.html) ayrıca kontrol edeceğim.
 
 **Sıradaki işim Aşama 5.** Kesinti ve yeniden gönderim senaryolarını istasyon simülatörüyle göstereceğim. Planlayıcı hazır olduğunda aşağıdaki rapor bağlantısını gerçek bir plan sürümüyle birlikte sınayacağız.
+
+#### Kerem’in Postman testleri · Aşama 2–4
+
+[Postman koleksiyonu](postman/Kerem.postman_collection.json) 12 uç noktayı 24 istek ve 43 kontrolle sınar. [Yerel test sunucusu](postman/kerem.py) aynı Flask modüllerini kullanır. Sadece bu test için üretilen JWT’ler ve iki örnek plan sayesinde giriş, plan üretme veya karbon verisi yükleme isteği gönderilmez. Testler PostgreSQL’de tek bağlantıya özel geçici tablolarda çalışır. Ortak `gridsync` tablolarına kayıt eklenmez.
+
+1. Proje kökünde PostgreSQL bağlantısı ayarlıyken PowerShell’de `.\.venv\Scripts\python.exe -m postman.kerem` çalıştırın. Terminalde `Postman hazır` yazınca sunucuyu açık bırakın.
+2. Postman masaüstünde **Import** ile `postman/Kerem.postman_collection.json` ve sunucunun oluşturduğu `instance/kerem.postman_environment.json` dosyalarını içe aktarın. **GridSync EV - Kerem (local)** ortamını seçin. Ortam dosyasını paylaşmayın.
+3. **Run collection** ile tüm klasörleri sırasıyla çalıştırın. Bir çalıştırma için **Iterations = 1** kullanın. Aynı sunucuda paralel çalıştırmalar ortak test istasyonunun toplamlarını etkiler.
+4. Sonuçları kaydettikten sonra sunucuyu `Ctrl+C` ile durdurun. Bağlantı kapanır, geçici ortam dosyası silinir. JWT’ler 60 dakika geçerlidir. Sunucuyu yeniden başlattığınızda yeni ortam dosyasını içe aktarın.
+
+| Senaryo | Başarı ölçütü |
+|---|---|
+| İstasyon ve araç | İstasyon 22 kW, güncellenen araç talebi 18 kWh olmalı. Yetkisiz güç değişikliği 403 dönmeli. |
+| Sırasız ve tekrar eden olaylar | `STOP → STOP → START → START` sonunda bir kapalı oturum, iki özgün olay ve iki tekrar olmalı. Aynı kimlikle farklı sayaç değeri 409 dönmeli. |
+| Arşiv ve tüketim | Arşivlenen araç aktif listeden çıkmalı. Geçmiş oturum korunmalı. İstasyon toplamı tam `118,125 − 100,125 = 18 kWh` artmalı. |
+| Örnek karbon raporu | Eşit 10 kWh için fark 4 kg CO₂e olmalı. 2,5 kWh açık olan planda tasarruf `null` olmalı. |
+
+**25 Aralık 2026 tarihli sonuç** — Newman ile art arda iki turda 48 istek ve 86 kontrol başarılı oldu. Bu sayılar sıralı API testlerine aittir. Gerçek bağlantı kesintisi, eşzamanlı istekler ve canlı planlayıcıyla entegrasyon ayrıca sınanacak.
+
+Komut satırından aynı iki turu tekrarlamak için test sunucusu açıkken ikinci bir terminalde aşağıdaki komutu çalıştırın. Node.js gereklidir. Sonuç dosyası Git dışında kalır.
+
+```powershell
+npx --yes newman@6.2.3 run postman/Kerem.postman_collection.json -e instance/kerem.postman_environment.json -n 2 -r cli,junit --reporter-junit-export instance/kerem-results.xml
+```
 
 ---
 

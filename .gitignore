@@ -1,6 +1,7 @@
 .venv/
 venv/
 .env
+.supabase-ca.crt
 __pycache__/
 *.pyc
 *.db

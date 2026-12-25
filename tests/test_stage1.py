@@ -1,8 +1,10 @@
 """Yerel sınamalar. Ortak veritabanı veya uygulama başlangıç kodu kullanılmaz."""
 
+import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from runpy import run_path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
@@ -22,6 +24,38 @@ class ConnectionTests(unittest.TestCase):
         "postgresql+psycopg2://gridsync_kerem.abcdefghijklmnopqrst"
         "@aws-1-eu-west-1.pooler.supabase.com:5432/postgres"
     )
+
+    def test_app_requires_postgresql(self):
+        config_path = str(setup_db.ROOT / "config.py")
+        # Gerçek .env dosyasını okumadan uygulamanın açılış ayarlarını sına.
+        with patch("dotenv.load_dotenv"), patch.dict(os.environ, clear=True):
+            for url in (None, "", "sqlite:///local.db", "mysql://localhost/dev"):
+                with self.subTest(url=url):
+                    if url is not None:
+                        os.environ["DATABASE_URL"] = url
+                    with self.assertRaisesRegex(RuntimeError, "PostgreSQL"):
+                        run_path(config_path)
+            os.environ["DATABASE_URL"] = self.template.replace("+psycopg2", "")
+            config = run_path(config_path)["Config"]
+            self.assertEqual(config.SQLALCHEMY_DATABASE_URI, self.template)
+            options = config.SQLALCHEMY_ENGINE_OPTIONS["execution_options"]
+            self.assertEqual(options["schema_translate_map"], {None: "gridsync"})
+
+    def test_setup_checks_role_and_tls_before_granting_access(self):
+        with patch.object(setup_db.psycopg2, "connect") as connect:
+            with self.assertRaises(ValueError):
+                setup_db.configure_access("postgresql://localhost/postgres")
+            connect.assert_not_called()
+            uri = setup_db.connection_url(self.template, "example@/#")
+            cursor = connect.return_value.cursor.return_value.__enter__.return_value
+            cursor.fetchone.return_value = None
+            with self.assertRaises(ValueError):
+                setup_db.configure_access(uri)
+            cursor.execute.assert_called_once_with("SELECT current_user")
+            self.assertEqual(connect.call_args.kwargs["sslmode"], "verify-full")
+            self.assertEqual(connect.call_args.kwargs["sslrootcert"], setup_db.CA.as_posix())
+            self.assertEqual(connect.call_args.kwargs["password"], "example@/#")
+            connect.return_value.close.assert_called_once()
 
     def test_password_and_certificate_path_round_trip(self):
         password = "example:@ /?#%+ü'${TEST}"
@@ -58,7 +92,10 @@ class ConnectionTests(unittest.TestCase):
                 grant.return_value = "gridsync_kerem"
                 setup_db.main()
                 saved = dotenv_values(path)
-                self.assertEqual(make_url(saved["DATABASE_URL"]).password, "example@/#")
+                saved_url = saved.get("DATABASE_URL")
+                if not saved_url:
+                    self.fail("DATABASE_URL was not saved")
+                self.assertEqual(make_url(saved_url).password, "example@/#")
                 self.assertTrue(saved["JWT_SECRET_KEY"])
                 setup_db.main()
                 self.assertEqual(saved, dotenv_values(path))

@@ -63,13 +63,17 @@ class Stage3Tests(unittest.TestCase):
             "meter_kwh": 118.125, "occurred_at": "2026-12-25T17:00:00Z",
         }
 
-    def request_api(self, payload=None, status=200, actor="S1", suffix=""):
+    def request_api(self, payload=None, status=200, actor: str | None = "S1", suffix=""):
         method = "GET" if payload is None else "POST"
         path = "/api/sessions" + (suffix if payload is None else "/events")
-        response = self.client.open(method=method, path=path, json=payload, headers=self.headers.get(actor))
+        headers = self.headers[actor] if actor else None
+        response = self.client.open(method=method, path=path, json=payload, headers=headers)
         self.assertEqual(response.status_code, status, (actor, path, response.get_data(as_text=True)))
         db.session.remove()
-        return response.get_json(silent=True)
+        body = response.get_json()
+        if body is None:
+            self.fail(f"{method} {path} returned no JSON")
+        return body
 
     def test_stop_retry_then_start(self):
         first = self.request_api(self.stop, 201)
@@ -114,14 +118,14 @@ class Stage3Tests(unittest.TestCase):
     def test_old_session_follows_original_station(self):
         self.request_api(self.start, 403, "S2")
         self.request_api(self.start, 201)
-        db.session.get(Vehicle, 1).station_id = "S2"
+        db.session.get_one(Vehicle, 1).station_id = "S2"
         db.session.commit()
         self.request_api(self.stop, 403, "S2")
         self.assertEqual(self.request_api(self.stop, 201)["session"]["status"], "CLOSED")
         self.request_api({**self.start, "session_id": str(uuid4()), "event_id": str(uuid4())}, 403)
 
     def test_archive_allows_delayed_reading_and_rejects_new_session(self):
-        vehicle = db.session.get(Vehicle, 1)
+        vehicle = db.session.get_one(Vehicle, 1)
         vehicle.archived_at = datetime(2026, 12, 25, 18, tzinfo=timezone.utc)
         db.session.commit()
         self.request_api({**self.start, "occurred_at": "2026-12-25T19:00:00Z"}, 409)
@@ -141,7 +145,7 @@ class Stage3Tests(unittest.TestCase):
         self.request_api({**self.stop, "occurred_at": "2026-12-25T14:59:59Z"}, 409)
         self.request_api({**self.stop, "meter_kwh": 99}, 409)
         self.assertEqual(SessionEvent.query.one().retry_count, 0)
-        self.assertEqual(db.session.get(Session, UUID(self.session_id)).status, "ACTIVE")
+        self.assertEqual(db.session.get_one(Session, UUID(self.session_id)).status, "ACTIVE")
         self.assertEqual(self.request_api(self.stop, 201)["session"]["status"], "CLOSED")
 
     def test_invalid_events_do_not_create_sessions(self):

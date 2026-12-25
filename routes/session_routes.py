@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from flask import Blueprint, jsonify
+from sqlalchemy import select, true
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 
@@ -98,18 +99,15 @@ def record_event():
     return jsonify(result), 200 if duplicate else 201
 
 
-def visible_sessions():
-    query = db.select(Session)
+def session_access_filter():
     station_id = station_scope()
-    if station_id is not None:
-        query = query.where(Session.station_id == station_id)
-    return query
+    return true() if station_id is None else Session.station_id == station_id
 
 
 @session_bp.get("")
 @role_required(ROLE_ADMIN, ROLE_FLEET_MANAGER, ROLE_STATION)
 def list_sessions():
-    query = visible_sessions().order_by(
+    query = select(Session).where(session_access_filter()).order_by(
         db.func.coalesce(Session.started_at, Session.stopped_at).desc(), Session.id
     )
     return jsonify([session_data(row) for row in db.session.scalars(query)])
@@ -120,10 +118,9 @@ def list_sessions():
 def get_session(session_id):
     # Durum ve en fazla iki olay aynı sorgunun tutarlı görüntüsünden gelir.
     query = (
-        visible_sessions()
-        .add_columns(SessionEvent)
+        select(Session, SessionEvent)
         .outerjoin(SessionEvent, SessionEvent.session_id == Session.id)
-        .where(Session.id == session_id)
+        .where(session_access_filter(), Session.id == session_id)
         .order_by(SessionEvent.occurred_at, SessionEvent.event_type)
     )
     rows = db.session.execute(query).all()

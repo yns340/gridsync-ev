@@ -1,7 +1,7 @@
 # GridSync EV — Carbon-Aware Distributed EV Fleet Charging & Reconciliation API
 
 **Ders:** CENG 465 Distributed Computing\
-**Tür:** RESTful Web Service (Flask + PostgreSQL / SQLite)\
+**Tür:** RESTful Web Service (Flask + PostgreSQL)\
 **Ekip:** Yunus Recepoğlu (`23118080019`) & Kerem Kapısız (`22118080009`)
 
 GridSync EV, elektrikli araç filolarını yöneten depolar için geliştirilen; **karbon duyarlı şarj planlaması (plan versioning)** ve **kesintiye dayanıklı şarj oturumu mutabakatı (idempotent event handling)** sağlayan bir REST API'dir.
@@ -17,6 +17,7 @@ gridsync_ev/
 ├── setup_db.py             # Geliştiricinin Supabase bağlantısını doğrular, rol izinlerini ve yerel .env dosyasını hazırlar.
 ├── sql/gridsync_access.sql # İki geliştiricinin gridsync tablolarında karşılıklı veri erişimini düzenler.
 ├── extensions.py           # SQLAlchemy (db) ve JWTManager (jwt) nesnelerini tek merkezde tanımlar (döngüsel import'u önler).
+├── extensions.pyi          # Editöre SQLAlchemy'nin otomatik oluşturduğu model kurucularının tipini bildirir.
 ├── models.py               # User, Station, Vehicle, Session ve SessionEvent modellerini tanımlar.
 ├── tests/test_stage1.py    # Bağlantı ayarlarını ve veri kısıtlarını ortak veritabanına bağlanmadan sınar.
 ├── tests/test_stage2.py    # JWT yetkilerini, istasyonları, araçları ve arşivlemeyi sınar.
@@ -87,7 +88,7 @@ PORT=5001 python3 app.py
 
 #### Kerem’in son durumu · 25 Aralık 2026
 
-**Aşama 3 tamamlandı.** Bu daldaki 10 istasyon, araç ve oturum uç noktasında mevcut JWT ve rol denetimini kullandım. 23 yerel test geçti. Geçici PostgreSQL tablolarında `START` ve `STOP` olaylarını birer kez tekrar gönderdiğimde iki ölçüm ve iki tekrar kaydedildi. Tüketim 18 kWh olarak kaldı.
+**Aşama 3 tamamlandı.** Bu daldaki 10 istasyon, araç ve oturum uç noktasında mevcut JWT ve rol denetimini kullandım. Geçici PostgreSQL tablolarında `START` ve `STOP` olaylarını birer kez tekrar gönderdiğimde iki ölçüm ve iki tekrar kaydedildi. Tüketim 18 kWh olarak kaldı.
 
 **Entegrasyon için hazırladıklarım**
 
@@ -101,7 +102,7 @@ PORT=5001 python3 app.py
 
 ## Supabase PostgreSQL bağlantısı
 
-İstemciler Flask REST API'sine istek gönderir. Veritabanına Flask, SQLAlchemy üzerinden bağlanır. Supabase Data API ve Supabase Auth anahtarı gerekmez.
+İstemciler Flask REST API'sine istek gönderir. Flask, SQLAlchemy ve psycopg2 aracılığıyla Supabase'deki PostgreSQL veritabanına bağlanır. Uygulama geçerli bir PostgreSQL `DATABASE_URL` ayarı ister. Adres eksikse veya SQLite gösteriyorsa açılışta hata verir. Supabase Data API ve Supabase Auth anahtarı gerekmez.
 
 1. Yönetici bir kez `gridsync` şemasını ve oturum açabilen `gridsync_kerem`, `gridsync_yunus` rollerini hazırlar. Her iki rolün bu şemada `USAGE` ve `CREATE` yetkisi olmalıdır.
 2. Her geliştirici kendi bilgisayarında `.env.example` dosyasını `.env` olarak kopyalar. Mevcut `.env` dosyasını koruyun. Supabase **Connect → Direct → Session pooler** ekranından proje kimliğini ve sunucuyu alın. Kendi rolünüzü kullanın. Örneğin Yunus için ilk kurulum satırı şöyledir.
@@ -124,7 +125,7 @@ PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken 
 
 ### Aşama 1 kontrolleri
 
-Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel testleri çalıştırın. Testlerde geçici dosyalar ve bellekte SQLite kullanılır.
+Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel testleri çalıştırın. Bu testler, ortak verileri etkilememek için geçici dosyalar ve bellekte SQLite kullanır. Uygulamanın çalışma ortamı PostgreSQL'dir.
 
 Supabase üzerinde bir işlem içinde önce duruş, sonra başlangıç sayaç verileri kaydedildi. Oturum `PENDING` durumundan `CLOSED` durumuna geçti. Aynı `event_id` ile ikinci kayıt reddedildi ve deneme verileri geri alındı. Gelen iletileri oturumlarla eşleştirecek API, Aşama 3 kapsamındadır.
 

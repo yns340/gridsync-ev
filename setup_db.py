@@ -56,18 +56,22 @@ def connection_url(raw_url, password):
     )
 
 
-def configure_access(uri):
+def configure_access(uri: str) -> str:
     url = make_url(uri)
-    role = url.username.split(".")[0]
+    if not url.username:
+        raise ValueError("Bağlantı adresinde PostgreSQL rolü eksik.")
+    role = url.username.partition(".")[0]
     sql = (ROOT / "sql" / "gridsync_access.sql").read_text(encoding="utf-8")
     conn = psycopg2.connect(
         host=url.host, port=url.port, dbname=url.database, user=url.username,
-        password=url.password, connect_timeout=10, **url.query,
+        password=url.password, connect_timeout=10,
+        sslmode="verify-full", sslrootcert=CA.as_posix(),
     )
     try:
         with conn, conn.cursor() as cursor:
             cursor.execute("SELECT current_user")
-            if cursor.fetchone()[0] != role:
+            row = cursor.fetchone()
+            if row is None or row[0] != role:
                 raise ValueError("Bağlanan rol beklenen hesapla eşleşmiyor.")
             cursor.execute(sql)
     finally:

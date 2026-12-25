@@ -53,12 +53,20 @@ class Stage2Tests(unittest.TestCase):
             "departure_time": "2026-12-25T20:00:00+03:00",
         }
 
-    def request_api(self, method, path, status=200, data=None, role=ROLE_ADMIN):
+    def request_api(self, method, path, status=200, data=None, role: str | None = ROLE_ADMIN):
         response = self.client.open(
-            "/api/" + path, method=method, headers=self.headers.get(role), json=data
+            "/api/" + path, method=method, headers=self.headers[role] if role else None, json=data
         )
         self.assertEqual(response.status_code, status, (method, path, response.get_data(as_text=True)))
-        return response.get_json(silent=True)
+        body = response.get_json()
+        if body is None:
+            self.fail(f"{method} {path} returned no JSON")
+        return body
+
+    def assert_archived(self, path, role):
+        response = self.client.delete("/api/" + path, headers=self.headers[role])
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.data, b"")
 
     def test_access_limits(self):
         for method, path in (
@@ -161,9 +169,9 @@ class Stage2Tests(unittest.TestCase):
         ))
         db.session.commit()
         self.assertEqual([v["id"] for v in self.request_api("GET", "vehicles")], [vehicle_id])
-        self.request_api("DELETE", path, 204, role=ROLE_FLEET_MANAGER)
+        self.assert_archived(path, ROLE_FLEET_MANAGER)
         original = self.request_api("GET", "vehicles?include_archived=true")
-        self.request_api("DELETE", path, 204)
+        self.assert_archived(path, ROLE_ADMIN)
         self.request_api("POST", "vehicles", 409, self.vehicle)
         self.request_api("PUT", path, 404, {"required_energy_kwh": 10})
         self.assertEqual(self.request_api("GET", "vehicles", role=ROLE_FLEET_MANAGER), [])
@@ -172,7 +180,7 @@ class Stage2Tests(unittest.TestCase):
         self.assertEqual([v["id"] for v in archived], [vehicle_id])
         self.assertIsNotNone(archived[0]["archived_at"])
         db.session.remove()
-        history = db.session.get(Session, session_id)
+        history = db.session.get_one(Session, session_id)
         self.assertEqual(history.vehicle_id, vehicle_id)
         self.assertEqual(history.station_id, "ST-01")
         self.assertEqual(history.status, "CLOSED")

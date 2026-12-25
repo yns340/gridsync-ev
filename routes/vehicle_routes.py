@@ -1,12 +1,12 @@
-from datetime import datetime
-
 from flask import Blueprint, jsonify, request
 from werkzeug.exceptions import BadRequest, HTTPException, NotFound
 
 from auth_utils import role_required
 from extensions import db
 from models import ROLE_ADMIN, ROLE_FLEET_MANAGER, Station, Vehicle, utc_now
-from routes.fleet_common import as_utc, clean_text, json_error, quantity, read_body, save_record
+from routes.fleet_common import (
+    as_utc, clean_text, json_error, parse_time, quantity, read_body, save_record,
+)
 
 vehicle_bp = Blueprint("vehicles", __name__, url_prefix="/api/vehicles")
 vehicle_bp.register_error_handler(HTTPException, json_error)
@@ -24,17 +24,6 @@ def vehicle_data(vehicle):
         "departure_time": as_utc(vehicle.departure_time).isoformat(),
         "archived_at": as_utc(vehicle.archived_at).isoformat() if vehicle.archived_at else None,
     }
-
-
-def parse_time(value, field):
-    try:
-        if isinstance(value, str):
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            if parsed.tzinfo is not None:
-                return as_utc(parsed)
-    except (ValueError, OverflowError):
-        pass
-    raise BadRequest(f"{field} must be an ISO 8601 timestamp with a timezone")
 
 
 def vehicle_fields(*, creating=False):

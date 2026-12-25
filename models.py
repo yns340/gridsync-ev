@@ -34,6 +34,13 @@ class User(db.Model):
         }
 
 
+def as_utc(value):
+    # SQLite, UTC olarak kaydettiğimiz zamanları saat dilimi olmadan döndürür.
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 class Station(db.Model):
     __tablename__ = "stations"
     __table_args__ = (

@@ -20,12 +20,15 @@ gridsync_ev/
 ├── models.py               # User, Station, Vehicle, Session ve SessionEvent modellerini tanımlar.
 ├── tests/test_stage1.py    # Bağlantı ayarlarını ve veri kısıtlarını ortak veritabanına bağlanmadan sınar.
 ├── tests/test_stage2.py    # JWT yetkilerini, istasyonları, araçları ve arşivlemeyi sınar.
+├── tests/test_stage3.py    # Tekrarları, sırasız olayları ve istasyonlar arası erişimi sınar.
+├── services/session_service.py  # Sayaç olaylarını oturumla eşleştirir ve çakışmaları denetler.
 ├── auth_utils.py           # @role_required(...) yetki kontrol decorator'ını ve token'dan kullanıcı bilgisi okuyan yardımcı fonksiyonu içerir.
 ├── routes/
 │   ├── auth_routes.py      # /api/auth/register, /api/auth/login ve /api/auth/me endpoint'lerini yönetir.
 │   ├── station_routes.py   # İstasyon kaydı, listeleme, güç ve durum güncellemeleri.
 │   ├── vehicle_routes.py   # Araç kaydı, atama, listeleme, güncelleme ve arşivleme.
-│   └── fleet_common.py     # İstasyon ve araç istekleri için ortak doğrulama ve kayıt işlemleri.
+│   ├── session_routes.py   # Olay gönderimi, oturum listesi ve ayrıntıları.
+│   └── fleet_common.py     # Ortak istek doğrulama, hata yanıtları ve kayıt işlemleri.
 ├── .env.example            # Gerekli ortam değişkenlerinin şablonudur (kopyalanıp .env yapılır).
 ├── .gitignore              # .venv, .env, *.db ve __pycache__ dosyalarının Git'e gitmesini engeller.
 └── requirements.txt        # Projede kullanılan Python kütüphanelerini listeler.
@@ -78,7 +81,7 @@ PORT=5001 python3 app.py
 
 * \[x\] **AŞAMA 1 — PostgreSQL Şeması ve Bağlantısı:** Supabase PostgreSQL bağlantısı doğrulandı. `models.py` içindeki `stations`, `vehicles`, `sessions` ve `session_events` tabloları `gridsync` şemasında oluşturuldu. `event_id` benzersizlik kısıtı test edildi. ✅
 * \[x\] **AŞAMA 2 — İstasyon ve Araç CRUD Servisleri:** `POST/GET/PUT /api/stations`, `POST/GET/PUT/DELETE /api/vehicles` (arşivleme dahil). ✅
-* \[ \] **AŞAMA 3 — Idempotent Session Event Yönetimi:** `POST /api/sessions/events`, `GET /api/sessions`, `GET /api/sessions/{id}` (sırasız gelen `START`/`STOP` eşleştirme ve tekrar eden `event_id` engelleme).
+* \[x\] **AŞAMA 3 — Idempotent Session Event Yönetimi:** `POST /api/sessions/events`, `GET /api/sessions`, `GET /api/sessions/{id}` (sırasız gelen `START`/`STOP` eşleştirme ve tekrar eden `event_id` engelleme). ✅
 * \[ \] **AŞAMA 4 — Raporlama ve İstatistikler:** `GET /api/reports/carbon` (anlık vs. akıllı şarj karşılaştırması), `GET /api/statistics`.
 * \[ \] **AŞAMA 5 — Entegrasyon ve Kurtarma Testleri:** Kesinti sonrası tekrar/sırasız gönderim testleri ve dokümantasyon.
 
@@ -152,4 +155,52 @@ Her istekte `Authorization: Bearer <access_token>` başlığı kullanılır. JSO
 
 PostgreSQL'de güncelleme ve arşivleme, ilgili satırı işlem sonuna kadar `FOR UPDATE` ile kilitler. Geçersiz girdi `400`, eksik veya geçersiz JWT `401`, yetkisiz rol `403`, bulunamayan kayıt `404`, kimlik veya plaka çakışması `409` döndürür.
 
-Her iki aşamanın testlerini ortak veritabanına bağlanmadan çalıştırmak için sanal ortamda `python -m unittest discover -s tests -v` komutunu kullanın.
+## Aşama 3 — Şarj olaylarının eşleştirilmesi
+
+| No | İstek | Erişim |
+|---|---|---|
+| 14 | `POST /api/sessions/events` | Yalnızca `station`. İstasyon kimliği JWT'den alınır. |
+| 21 | `GET /api/sessions` | `admin` ve `fleet_manager` tüm oturumları, istasyon kendi oturumlarını görür. |
+| 22 | `GET /api/sessions/{id}` | Aynı okuma yetkileri geçerlidir. Yanıt olayları, sayaç değerlerini ve tekrar sayılarını içerir. |
+
+İstasyon çevrimdışıyken de her şarj oturumu için bir `session_id`, her ölçüm için ayrı bir `event_id` üretir. Her ikisi de UUID'dir. Yanıt alınamazsa aynı olay aynı kimlik ve içerikle tekrar gönderilir. Yeni oturumda araç istasyona atanmış olmalıdır. Araç sonradan başka istasyona taşınsa bile önceki oturumu ilk istasyon tamamlar.
+
+### Örnek — STOP önce teslim ediliyor
+
+Aracın kimliğinin `1` olduğunu varsayalım. Aşağıdaki istekleri aynı istasyonun JWT'siyle `POST /api/sessions/events` adresine gönderin.
+
+1. Şarj bitişi önce ulaşır. Sunucu `201` döner ve oturum `PENDING` olur. Aynı isteği tekrar gönderince `200`, `duplicate: true` ve `retry_count: 1` döner.
+
+   ```json
+   {
+     "session_id": "5534f188-0a6d-400a-b2c6-e3e27b8e1393",
+     "event_id": "25e3fc10-c1e5-4bda-94b6-bc0ab579357f",
+     "event_type": "STOP",
+     "vehicle_id": 1,
+     "occurred_at": "2026-12-25T20:00:00+03:00",
+     "meter_kwh": 118.125,
+     "plan_version": 2
+   }
+   ```
+
+2. Gecikmiş başlangıç aynı oturuma farklı olay kimliğiyle ulaşır. Sunucu `201` döner. Oturum `CLOSED` olur ve sayaç farkı `118.125 − 100.125 = 18 kWh` olarak hesaplanır.
+
+   ```json
+   {
+     "session_id": "5534f188-0a6d-400a-b2c6-e3e27b8e1393",
+     "event_id": "0aad6847-4305-4812-a083-8e96413b20be",
+     "event_type": "START",
+     "vehicle_id": 1,
+     "occurred_at": "2026-12-25T18:00:00+03:00",
+     "meter_kwh": 100.125,
+     "plan_version": 2
+   }
+   ```
+
+`START` önce gelirse oturum `ACTIVE` olur. Her iki ölçüm gelene kadar `energy_kwh` değeri `null` kalır. `plan_version` isteğe bağlıdır ve iki olayda da aynı olmalıdır. Saat dilimi zorunludur. Ölçüm zamanı `occurred_at`, sunucunun teslim alma zamanı `received_at` alanında tutulur.
+
+PostgreSQL aynı araç için gelen işlemleri araç satırını kilitleyerek sıralar. Oturum ve olay tek işlemde kaydedilir. Aynı kimlikle farklı içerik, aynı oturumda aynı tür için ikinci kimlik, azalan sayaç veya başlangıçtan önceki bitiş zamanı `409` döndürür. Böyle bir istekte oturum, olay ve tekrar sayısı değişmez.
+
+### Testler
+
+Üç aşamanın testlerini ortak veritabanına bağlanmadan çalıştırmak için sanal ortamda `python -m unittest discover -s tests -v` komutunu kullanın.

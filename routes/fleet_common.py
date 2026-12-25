@@ -1,6 +1,6 @@
 """İstasyon ve araç uçlarının ortak girdi ve işlem kuralları."""
 
-from datetime import timezone
+from datetime import datetime
 from decimal import Decimal
 
 from flask import jsonify, request
@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest, Conflict
 
 from extensions import db
+from models import as_utc
 
 
 def json_error(error):
@@ -36,14 +37,14 @@ def clean_text(value, field, limit):
     return value
 
 
-def quantity(value, field, *, allow_zero=False):
-    # Numeric(10, 3) alanlarında veritabanının sessizce yuvarlamasını önle.
+def quantity(value, field, *, allow_zero=False, integer_digits=7):
+    # Güç, enerji ve sayaç değerlerinde sessiz yuvarlamayı önle.
     if type(value) not in (float, int):
         raise BadRequest(f"{field} must be a number")
     number = Decimal(str(value))
     if (
         not number.is_finite()
-        or not 0 <= number < 10_000_000
+        or not 0 <= number < 10 ** integer_digits
         or (not allow_zero and number == 0)
         or number != round(number, 3)
     ):
@@ -51,11 +52,15 @@ def quantity(value, field, *, allow_zero=False):
     return number
 
 
-def as_utc(value):
-    # SQLite, UTC olarak kaydettiğimiz zamanları saat dilimi olmadan döndürür.
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+def parse_time(value, field):
+    try:
+        if isinstance(value, str):
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                return as_utc(parsed)
+    except (ValueError, OverflowError):
+        pass
+    raise BadRequest(f"{field} must be an ISO 8601 timestamp with a timezone")
 
 
 def save_record(record, serialize, *, created=False):

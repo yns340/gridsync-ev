@@ -18,17 +18,24 @@ gridsync_ev/
 ├── sql/gridsync_access.sql # İki geliştiricinin gridsync tablolarında karşılıklı veri erişimini düzenler.
 ├── extensions.py           # SQLAlchemy (db) ve JWTManager (jwt) nesnelerini tek merkezde tanımlar (döngüsel import'u önler).
 ├── extensions.pyi          # Editöre SQLAlchemy'nin otomatik oluşturduğu model kurucularının tipini bildirir.
-├── models.py               # User, Station, Vehicle, Session ve SessionEvent modellerini tanımlar.
+├── models.py               # User, Station, Vehicle, Session, SessionEvent ve CarbonReportInput modellerini tanımlar.
 ├── tests/test_stage1.py    # Bağlantı ayarlarını ve veri kısıtlarını ortak veritabanına bağlanmadan sınar.
 ├── tests/test_stage2.py    # JWT yetkilerini, istasyonları, araçları ve arşivlemeyi sınar.
 ├── tests/test_stage3.py    # Tekrarları, sırasız olayları ve istasyonlar arası erişimi sınar.
+├── tests/test_statistics.py     # Oturum, enerji ve tekrar toplamlarını sınar.
+├── tests/test_carbon_report.py  # Şarj limitlerini, emisyonları ve enerji açıklarını sınar.
+├── tests/test_report_routes.py  # Plan sürümlerini, erişimi ve geri almayı sınar.
 ├── services/session_service.py  # Sayaç olaylarını oturumla eşleştirir ve çakışmaları denetler.
+├── services/report_service.py   # İstatistikleri sorgular ve sürümlü rapor girdilerini saklar.
+├── services/carbon_report.py    # Aynı koşullarda hemen şarjı ve akıllı planı karşılaştırır.
+├── examples/carbon_plan.json    # Rapor girdilerinin çalıştırılabilir örneği.
 ├── auth_utils.py           # @role_required(...) yetki kontrol decorator'ını ve token'dan kullanıcı bilgisi okuyan yardımcı fonksiyonu içerir.
 ├── routes/
 │   ├── auth_routes.py      # /api/auth/register, /api/auth/login ve /api/auth/me endpoint'lerini yönetir.
 │   ├── station_routes.py   # İstasyon kaydı, listeleme, güç ve durum güncellemeleri.
 │   ├── vehicle_routes.py   # Araç kaydı, atama, listeleme, güncelleme ve arşivleme.
 │   ├── session_routes.py   # Olay gönderimi, oturum listesi ve ayrıntıları.
+│   ├── report_routes.py    # İstatistik ve karbon raporu istekleri.
 │   └── fleet_common.py     # Ortak istek doğrulama, hata yanıtları ve kayıt işlemleri.
 ├── .env.example            # Gerekli ortam değişkenlerinin şablonudur (kopyalanıp .env yapılır).
 ├── .gitignore              # .venv, .env, *.db ve __pycache__ dosyalarının Git'e gitmesini engeller.
@@ -83,20 +90,20 @@ PORT=5001 python3 app.py
 - [x] **Aşama 1 — PostgreSQL bağlantısı ve şema.** Flask, Supabase PostgreSQL’e bağlandı. `gridsync` şemasında `stations`, `vehicles`, `sessions` ve `session_events` oluşturuldu. Benzersiz `event_id` kısıtı aynı olayın ikinci kez kaydedilmesini engelliyor.
 - [x] **Aşama 2 — İstasyon ve araç yönetimi.** Yedi API uç noktasıyla istasyon gücü ve durumu, araç ataması, enerji ihtiyacı ve kalkış saati yönetiliyor. Araç silindiğinde eski oturumlar korunuyor.
 - [x] **Aşama 3 — Şarj olaylarının eşleştirilmesi.** İstasyon olay gönderebiliyor, kendi oturumlarını listeleyip ayrıntılarını görebiliyor. `STOP` önce gelirse kayıt bekliyor. Aynı olay tekrar geldiğinde yalnızca tekrar sayısı artıyor.
-- [ ] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/reports/carbon` ile hemen şarj ve akıllı plan karşılaştırılacak. `GET /api/statistics` tüketimi, aktif oturumları ve tekrarları gösterecek.
+- [x] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/statistics` ölçülen tüketimi, oturum durumlarını ve tekrarları topluyor. `GET /api/reports/carbon` aynı plan sürümünde hemen şarj ile akıllı şarjın tahmini emisyonlarını karşılaştırıyor.
 - [ ] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyon simülatörüyle bağlantı kaybı, kaybolan yanıtlar, eşzamanlı istekler ve yeniden gönderim uçtan uca sınanacak.
 
 #### Kerem’in son durumu · 25 Aralık 2026
 
-**Aşama 3 tamamlandı.** Bu daldaki 10 istasyon, araç ve oturum uç noktasında mevcut JWT ve rol denetimini kullandım. Geçici PostgreSQL tablolarında `START` ve `STOP` olaylarını birer kez tekrar gönderdiğimde iki ölçüm ve iki tekrar kaydedildi. Tüketim 18 kWh olarak kaldı.
+**Aşama 4 tamamlandı.** Sorumlu olduğum 12 uç noktayı geçici PostgreSQL tablolarıyla sınadım. `START` ve `STOP` birer kez tekrarlandığında istatistikler tek kapalı oturum, iki tekrar ve 18 kWh gösterdi. Canlı planlayıcı bağlantısı henüz bekliyor. Ortak veritabanına örnek plan eklemedim.
 
 **Entegrasyon için hazırladıklarım**
 
 - [Modellerde](models.py) `Station.id` ve `Vehicle.station_id` metin tipinde. İstasyon gücü `rated_power_kw`, araç ihtiyacı `required_energy_kwh` alanında tutuluyor. `available_from` ve `departure_time` UTC kullanıyor. Arşivli araçlar `archived_at` ile ayırt ediliyor.
 - [Oturum servisinde](services/session_service.py) `plan_version` isteğe bağlı. Aynı oturumun başlangıç ve bitişinde sürümün eşleşmesini kontrol ediyorum. Yayımlanmış bir planla eşleştirme henüz yapılmıyor.
-- `gridsync` şemasında dört tablom hazır. [İzin betiği](sql/gridsync_access.sql) iki geliştiriciye karşılıklı veri erişimi sağlıyor. Bu tablolara dış anahtar ekleneceğinde ilgili sütunların [`REFERENCES` yetkisini](https://www.postgresql.org/docs/current/ddl-priv.html) ayrıca kontrol edeceğim.
+- `gridsync` şemasındaki dört operasyonel tabloya `carbon_report_inputs` eklendi. [İzin betiği](sql/gridsync_access.sql) iki geliştiriciye karşılıklı veri erişimi sağlıyor. Bu tablolara dış anahtar ekleneceğinde ilgili sütunların [`REFERENCES` yetkisini](https://www.postgresql.org/docs/current/ddl-priv.html) ayrıca kontrol edeceğim.
 
-**Sıradaki işim Aşama 4.** İstatistikler için kapanmış oturumların sayaç farklarını kullanacağım. Karbon raporunda aynı araç taleplerini karşılaştırabilmek için plan sürümü, zaman aralığı başına planlanan kWh, karbon yoğunluğu ve birimi ile enerji açığının nasıl tutulacağını birlikte netleştirmemiz gerekiyor.
+**Sıradaki işim Aşama 5.** Kesinti ve yeniden gönderim senaryolarını istasyon simülatörüyle göstereceğim. Planlayıcı hazır olduğunda aşağıdaki rapor bağlantısını gerçek bir plan sürümüyle birlikte sınayacağız.
 
 ---
 
@@ -214,6 +221,40 @@ Aracın kimliğinin `1` olduğunu varsayalım. Aşağıdaki istekleri aynı ista
 
 PostgreSQL aynı araç için gelen işlemleri araç satırını kilitleyerek sıralar. Oturum ve olay tek işlemde kaydedilir. Aynı kimlikle farklı içerik, aynı oturumda aynı tür için ikinci kimlik, azalan sayaç veya başlangıçtan önceki bitiş zamanı `409` döndürür. Böyle bir istekte oturum, olay ve tekrar sayısı değişmez.
 
+## Aşama 4 — Raporlama ve istatistikler
+
+İki uç nokta da `admin` ve `fleet_manager` rollerine açıktır. JWT yoksa `401`, istasyon rolüyle erişimde `403`, geçersiz sorgu parametresinde `400` döner.
+
+### 16 · GET /api/statistics
+
+Varsayılan kapsam tüm filodur. Tek istasyon için `GET /api/statistics?station_id=ST-01` kullanılır. Örnek yanıt aşağıdadır.
+
+```json
+{"total_kwh": 18.0, "active_sessions": 0, "pending_sessions": 0, "closed_sessions": 1, "retries": 2}
+```
+
+`total_kwh` yalnızca kapanmış oturumların sayaç farklarını içerir. Tekrarlar olaylardan ayrı toplanır. Tek SQL sorgusu sayesinde sayaçlar aynı veritabanı görünümünden okunur. Araç arşivlense veya istasyonu değişse bile geçmiş tüketim oturumun ait olduğu istasyonda kalır. Kayıt yoksa değerler sıfırdır.
+
+### 15 · GET /api/reports/carbon
+
+En yüksek yayımlanmış sürümü okumak için parametresiz çağırın. Geçmiş bir plan için `GET /api/reports/carbon?plan_version=2` kullanın. İlgili sürüm veya henüz hiçbir plan yoksa `404` döner. Kayıtlı plan limitleri ya da zaman aralıkları tutarsızsa `409` döner.
+
+**Planlayıcıyla bağlantı.** Rapor tek depo için her `plan_version` değerini ayrı tutar. Planlayıcı, planı yayımladığı veritabanı işlemi içinde, commit öncesinde [örnek girdideki](examples/carbon_plan.json) biçimle aşağıdaki çağrıyı yapabilir.
+
+```python
+from services.report_service import record_report_input
+
+record_report_input(plan_version, snapshot)
+```
+
+Fonksiyon kendi başına commit yapmaz. Plan geri alınırsa rapor girdisi de geri alınır. Aynı sürüm ve içerik tekrar gelirse ikinci satır oluşmaz. Aynı sürümün farklı içerikle yazılması `ValueError` üretir. Böylece bugünkü araç veya istasyon ayarlarının değişmesi geçmiş hesapları etkilemez.
+
+- `requests` o sürümdeki araçların istasyon, zaman aralığı ve kWh taleplerini içerir. `depot_limit_kw` ve `station_limits_kw` iki plan için ortaktır.
+- `periods` saat dilimi belirtilmiş, sıralı ve bitişik aralıklardır. Varış ve kalkış anlarında aralıkları bölün. `smart_kwh` içindeki anahtar, araç kimliğinin metin biçimidir. Değer o aralıkta planlanan kWh miktarıdır.
+- Hemen şarjda önce gelen araç önce enerji alır. Eşitlikte önce kalkış zamanı, sonra araç kimliği kullanılır. İki plan da her aralıkta istasyon ve deponun kW sınırına uyar.
+- Tahmini emisyon her aralık için `kWh × carbon_g_per_kwh` ile gram olarak hesaplanır. Toplam 1000'e bölünerek kg CO₂e cinsine dönüştürülür. Örnek girdide 10 kWh için hemen şarj 5 kg, akıllı şarj 1 kg, fark 4 kg CO₂e'dir. Akıllı plan daha fazla emisyona yol açarsa fark negatiftir.
+- Herhangi bir aracın talebi karşılanmadığında `unmet_vehicle_kwh` açığı araç bazında verir. Açık varsa veya kullanılan bir aralığın karbon yoğunluğu eksikse `comparable=false`, `savings_kg_co2e=null` olur. `issues` nedeni belirtir.
+
 ### Testler
 
-Üç aşamanın testlerini ortak veritabanına bağlanmadan çalıştırmak için sanal ortamda `python -m unittest discover -s tests -v` komutunu kullanın.
+Sanal ortamda `python -m unittest discover -s tests -v` komutu yerel testleri çalıştırır. Yalnızca Aşama 4 için `python -m unittest discover -s tests -p "test_*report*.py" -v` ve `python -m unittest discover -s tests -p "test_statistics.py" -v` komutlarını kullanabilirsiniz. Örnek JSON ortak veritabanına otomatik yüklenmez.

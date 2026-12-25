@@ -133,3 +133,14 @@ class SessionEvent(db.Model):
     occurred_at = db.Column(db.DateTime(timezone=True), nullable=False)
     received_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
     retry_count = db.Column(db.Integer, nullable=False, server_default="0")
+
+
+class CarbonReportInput(db.Model):
+    """Bir depo planının yayımlandığı andaki istekler, limitler ve zaman dilimleri."""
+
+    __tablename__ = "carbon_report_inputs"
+    __table_args__ = (db.CheckConstraint("plan_version > 0", name="ck_report_version"),)
+
+    plan_version = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    snapshot = db.Column(db.JSON, nullable=False)
+    recorded_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)

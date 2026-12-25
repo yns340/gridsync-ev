@@ -86,6 +86,8 @@ PORT=5001 python3 app.py
 
 Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve 19–22** numaralı 12 uç noktayı kapsıyor. 7. sayfadaki iş bölümüne göre kesinti sonrasında oturum kayıtlarının toparlanmasını ben göstereceğim. Plan güncelleme ve eski sürümün reddi Yunus’un senaryosunda.
 
+**Sunum ve değerlendirme** — Uygulama için frontend geliştirmeyeceğiz. Bu 12 uç noktayı yalnızca Postman üzerinden göstereceğim. İstekleri, HTTP durum kodlarını, JSON yanıtlarını ve test sonuçlarını Postman’da inceleyeceğiz. Aşama 5’te de kesinti sonrasında aynı olayların tüketimi artırmadığını oturum ayrıntıları ve istatistikler üzerinden doğrulayacağız.
+
 | Aşama | Uç nokta numaraları | Kapsam |
 |---|---|---|
 | 1 | — | PostgreSQL şeması ve örnek kayıtlar |
@@ -130,7 +132,7 @@ Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve
 
 **25 Aralık 2026 tarihli sonuç** — Newman ile art arda iki turda 48 istek ve 86 kontrol başarılı oldu. Bu sayılar sıralı API testlerine aittir. Gerçek bağlantı kesintisi, eşzamanlı istekler ve canlı planlayıcıyla entegrasyon ayrıca sınanacak.
 
-Komut satırından aynı iki turu tekrarlamak için test sunucusu açıkken ikinci bir terminalde aşağıdaki komutu çalıştırın. Node.js gereklidir. Sonuç dosyası Git dışında kalır.
+Geliştirme sırasında aynı koleksiyonu komut satırından da sınamak isterseniz test sunucusu açıkken ikinci bir terminalde aşağıdaki komutu çalıştırın. Bu isteğe bağlı adım Node.js gerektirir. Sonuç dosyası Git dışında kalır.
 
 ```powershell
 npx --yes newman@6.2.3 run postman/Kerem.postman_collection.json -e instance/kerem.postman_environment.json -n 2 -r cli,junit --reporter-junit-export instance/kerem-results.xml

@@ -27,6 +27,11 @@ gridsync_ev/
 ├── tests/test_report_routes.py  # Plan sürümlerini, erişimi ve geri almayı sınar.
 ├── tests/test_yunus_stage2.py   # Kullanıcı, depo limiti ve karbon verisi uçlarını sınar.
 ├── tests/test_yunus_stage3.py   # Zamanlayıcıyı, plan sürümlerini, rezervasyonu ve canlı raporu sınar.
+├── tests/test_yunus_stage4.py   # İstasyonun plan kabul kurallarını ve kesinti senaryosunu sınar.
+├── tests/test_yunus_stage5.py   # OpenAPI belgesini, Swagger sayfasını ve Postman koleksiyonunu sınar.
+├── simulator/outage_simulator.py # İstasyon kesintisini ve eski plan reddini uçtan uca gösterir.
+├── postman/Yunus.postman_collection.json # Yunus'un 11 endpoint'i ve canlı karbon raporu.
+├── postman/yunus.py             # Koleksiyon ve Swagger için geçici tablolu yerel sunucu.
 ├── services/session_service.py  # Sayaç olaylarını oturumla eşleştirir ve çakışmaları denetler.
 ├── services/report_service.py   # İstatistikleri sorgular ve sürümlü rapor girdilerini saklar.
 ├── services/carbon_report.py    # Aynı koşullarda hemen şarjı ve akıllı planı karşılaştırır.
@@ -39,6 +44,7 @@ gridsync_ev/
 │   ├── depot_routes.py     # Depo güç limitini okuma ve ayarlama.
 │   ├── carbon_routes.py    # Karbon yoğunluğu verisini içe aktarma.
 │   ├── schedule_routes.py  # Plan üretme, güncel planı çekme ve plan geçmişi.
+│   ├── docs_routes.py      # /api/openapi.json ve Swagger UI (/api/docs).
 │   ├── station_routes.py   # İstasyon kaydı, listeleme, güç ve durum güncellemeleri.
 │   ├── vehicle_routes.py   # Araç kaydı, atama, listeleme, güncelleme ve arşivleme.
 │   ├── session_routes.py   # Olay gönderimi, oturum listesi ve ayrıntıları.
@@ -116,10 +122,34 @@ Tablo önce sorumluya, sonra o kişinin geliştirme aşamasına göre sıralıd�
 * \[x\] **AŞAMA 1 — Çekirdek Altyapı, Auth & RBAC:** Flask kurulumu, SQLite/PostgreSQL uyumlu yapı, `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/health` ve `@role_required` decorator'ı. ✅
 * \[x\] **AŞAMA 2 — Kullanıcılar, Depo Limiti ve Karbon Verisi:** `GET/PUT /api/users`, `GET/PUT /api/depot`, `POST /api/carbon-intensity`. ✅
 * \[x\] **AŞAMA 3 — Karbon Duyarlı Zamanlayıcı (Scheduler & Versioning):** `POST /api/schedules/generate`, `GET /api/schedules/{station_id}`, `GET /api/schedules/history` (`plan_version`, `expires_at`, `shortfall`). ✅
-* \[ \] **AŞAMA 4 — Kesinti Simülasyonu ve Eski Plan Reddi:** Kalkış saati değişimi sonrası istasyonun eski sürümü reddedip güncel planı çekmesinin test edilmesi.
-* \[ \] **AŞAMA 5 — Entegrasyon ve Dokümantasyon:** PostgreSQL entegrasyonu, uçtan uca test ve OpenAPI/Swagger.
+* \[x\] **AŞAMA 4 — Kesinti Simülasyonu ve Eski Plan Reddi:** Kalkış saati değişimi sonrası istasyonun eski sürümü reddedip güncel planı çekmesinin test edilmesi. ✅
+* \[x\] **AŞAMA 5 — Entegrasyon ve Dokümantasyon:** PostgreSQL entegrasyonu, uçtan uca test ve OpenAPI/Swagger. ✅
 
 ---
+
+#### Yunus'un Simülatör, Swagger ve Postman Çalıştırma Rehberi
+
+Komutları proje kökünde, sanal ortam etkinken çalıştırın. Simülatör ve Postman sunucusu ortak `gridsync` tablolarına kayıt eklemez.
+
+**1. Kesinti simülatörü** — Bellek içi SQLite kullanır, veritabanı bağlantısı gerekmez.
+
+```bash
+python3 -m simulator.outage_simulator
+```
+
+On adımda şunları gösterir: `ST-01` v1'i onaylar ve çevrimdışı olur, kalkış saati öne alınır, v2 üretilirken v1 kapasitesi ayrılır. İstasyon yeniden bağlanınca v2'yi alır, gecikmiş v1'i (`stale_version`) ve süresi dolmuş v3 kopyasını (`expired`) reddeder.
+
+**2. Postman koleksiyonu** — Yalnızca bu bağlantıya özel geçici PostgreSQL tablolarında çalışır.
+
+```bash
+python3 -m postman.yunus
+```
+
+`Postman hazır` yazınca `postman/Yunus.postman_collection.json` ve `instance/yunus.postman_environment.json` dosyalarını içe aktarın, **GridSync EV - Yunus (local)** ortamını seçin ve **Run collection** ile tüm klasörleri sırayla, bir kez çalıştırın (57 istek, 77 kontrol). Yeni bir tur için sunucuyu `Ctrl+C` ile kapatıp yeniden başlatın ve yeni ortam dosyasını içe aktarın.
+
+**3. Swagger UI** — Aynı sunucu açıkken <http://127.0.0.1:5056/api/docs> adresinde 23 endpoint geçici tablolarla denenebilir. `POST /api/auth/login` yanıtındaki `access_token` değerini **Authorize** alanına yapıştırın. Sayfa Swagger UI dosyalarını CDN'den yüklediği için internet gerekir. OpenAPI 3.0.3 belgesi `/api/openapi.json` adresindedir.
+
+Asıl uygulamada (`PORT=5001 python3 app.py`) adres <http://localhost:5001/api/docs> olur. **Buradan gönderilen istekler ortak veritabanına yazılır.** `stations` tablosunun sahibi başka bir rolse, `station_plans` tablosu oluşturulmadan önce o rol bir kez `GRANT REFERENCES ON gridsync.stations TO gridsync_yunus;` çalıştırmalıdır.
 
 ### Kerem Kapısız (`22118080009`) — PostgreSQL, CRUD, Sessions & Reporting
 

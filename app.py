@@ -9,6 +9,7 @@ from models import ROLE_ADMIN, User
 from routes.auth_routes import auth_bp
 from routes.carbon_routes import carbon_bp
 from routes.depot_routes import depot_bp
+from routes.docs_routes import docs_bp
 from routes.report_routes import report_bp
 from routes.schedule_routes import schedule_bp
 from routes.session_routes import session_bp
@@ -66,6 +67,7 @@ def create_app(config_class=Config):
     app.register_blueprint(depot_bp)
     app.register_blueprint(carbon_bp)
     app.register_blueprint(schedule_bp)
+    app.register_blueprint(docs_bp)
 
     @app.get("/api/health")
     def health():

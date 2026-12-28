@@ -30,7 +30,7 @@ class User(db.Model):
             "full_name": self.full_name,
             "role": self.role,
             "station_id": self.station_id,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "created_at": as_utc(self.created_at).isoformat() if self.created_at else None,
         }
 
 
@@ -144,3 +144,76 @@ class CarbonReportInput(db.Model):
     plan_version = db.Column(db.Integer, primary_key=True, autoincrement=False)
     snapshot = db.Column(db.JSON, nullable=False)
     recorded_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class DepotConfig(db.Model):
+    """Tek deponun ortak güç limiti. Tabloda en fazla bir satır bulunur."""
+
+    __tablename__ = "depot_config"
+    __table_args__ = (
+        db.CheckConstraint("id = 1", name="ck_depot_singleton"),
+        db.CheckConstraint("max_power_kw > 0", name="ck_depot_power"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=False, default=1)
+    max_power_kw = db.Column(db.Numeric(10, 3), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class CarbonIntensity(db.Model):
+    """Operatörün sağladığı, birbiriyle çakışmayan karbon yoğunluğu dönemleri."""
+
+    __tablename__ = "carbon_intensities"
+    __table_args__ = (
+        db.CheckConstraint("end_time > start_time", name="ck_carbon_window"),
+        db.CheckConstraint("carbon_g_per_kwh >= 0", name="ck_carbon_intensity"),
+        db.UniqueConstraint("start_time", "end_time", name="uq_carbon_period"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    start_time = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    end_time = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    carbon_g_per_kwh = db.Column(db.Numeric(10, 3), nullable=False)
+    source = db.Column(db.String(100))
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class ChargingPlan(db.Model):
+    """Bir depo planının sürümü, geçerlilik süresi ve toplamları."""
+
+    __tablename__ = "charging_plans"
+    __table_args__ = (
+        db.CheckConstraint("plan_version > 0", name="ck_plan_version"),
+        db.CheckConstraint("depot_limit_kw > 0", name="ck_plan_depot_limit"),
+        db.CheckConstraint("expires_at > created_at", name="ck_plan_validity"),
+    )
+
+    plan_version = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    depot_limit_kw = db.Column(db.Numeric(10, 3), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    total_scheduled_kwh = db.Column(db.Numeric(12, 3), nullable=False)
+    total_shortfall_kwh = db.Column(db.Numeric(12, 3), nullable=False)
+    # {"<vehicle_id>": kWh}. Yalnızca talebi karşılanamayan araçlar.
+    shortfall_details = db.Column(db.JSON, nullable=False)
+    # Bu plan üretilirken kapasitesi ayrılan eski sürümler.
+    reserved_from_versions = db.Column(db.JSON, nullable=False)
+
+
+class StationPlan(db.Model):
+    """Bir plan sürümünün tek istasyona düşen tahsisleri ve istasyonun onayı."""
+
+    __tablename__ = "station_plans"
+    __table_args__ = (
+        db.UniqueConstraint("plan_version", "station_id", name="uq_station_plan_version"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_version = db.Column(db.ForeignKey("charging_plans.plan_version"), nullable=False)
+    station_id = db.Column(db.ForeignKey("stations.id"), nullable=False, index=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    # İstasyon planı kendi token'ıyla ilk çektiğinde dolar.
+    acknowledged_at = db.Column(db.DateTime(timezone=True))
+    allocations = db.Column(db.JSON, nullable=False)
+    scheduled_kwh = db.Column(db.Numeric(12, 3), nullable=False)
+    shortfall_kwh = db.Column(db.Numeric(12, 3), nullable=False)

@@ -7,9 +7,13 @@ from config import Config
 from extensions import db, jwt
 from models import ROLE_ADMIN, User
 from routes.auth_routes import auth_bp
+from routes.carbon_routes import carbon_bp
+from routes.depot_routes import depot_bp
 from routes.report_routes import report_bp
+from routes.schedule_routes import schedule_bp
 from routes.session_routes import session_bp
 from routes.station_routes import station_bp
+from routes.user_routes import user_bp
 from routes.vehicle_routes import vehicle_bp
 
 DEFAULT_ADMIN_EMAIL = "admin@gridsync.local"
@@ -58,6 +62,10 @@ def create_app(config_class=Config):
     app.register_blueprint(vehicle_bp)
     app.register_blueprint(session_bp)
     app.register_blueprint(report_bp)
+    app.register_blueprint(user_bp)
+    app.register_blueprint(depot_bp)
+    app.register_blueprint(carbon_bp)
+    app.register_blueprint(schedule_bp)
 
     @app.get("/api/health")
     def health():

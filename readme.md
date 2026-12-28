@@ -18,20 +18,27 @@ gridsync_ev/
 ├── sql/gridsync_access.sql # İki geliştiricinin gridsync tablolarında karşılıklı veri erişimini düzenler.
 ├── extensions.py           # SQLAlchemy (db) ve JWTManager (jwt) nesnelerini tek merkezde tanımlar (döngüsel import'u önler).
 ├── extensions.pyi          # Editöre SQLAlchemy'nin otomatik oluşturduğu model kurucularının tipini bildirir.
-├── models.py               # User, Station, Vehicle, Session, SessionEvent ve CarbonReportInput modellerini tanımlar.
+├── models.py               # User, Station, Vehicle, Session, SessionEvent, CarbonReportInput, DepotConfig, CarbonIntensity, ChargingPlan ve StationPlan modellerini tanımlar.
 ├── tests/test_stage1.py    # Bağlantı ayarlarını ve veri kısıtlarını ortak veritabanına bağlanmadan sınar.
 ├── tests/test_stage2.py    # JWT yetkilerini, istasyonları, araçları ve arşivlemeyi sınar.
 ├── tests/test_stage3.py    # Tekrarları, sırasız olayları ve istasyonlar arası erişimi sınar.
 ├── tests/test_statistics.py     # Oturum, enerji ve tekrar toplamlarını sınar.
 ├── tests/test_carbon_report.py  # Şarj limitlerini, emisyonları ve enerji açıklarını sınar.
 ├── tests/test_report_routes.py  # Plan sürümlerini, erişimi ve geri almayı sınar.
+├── tests/test_yunus_stage2.py   # Kullanıcı, depo limiti ve karbon verisi uçlarını sınar.
+├── tests/test_yunus_stage3.py   # Zamanlayıcıyı, plan sürümlerini, rezervasyonu ve canlı raporu sınar.
 ├── services/session_service.py  # Sayaç olaylarını oturumla eşleştirir ve çakışmaları denetler.
 ├── services/report_service.py   # İstatistikleri sorgular ve sürümlü rapor girdilerini saklar.
 ├── services/carbon_report.py    # Aynı koşullarda hemen şarjı ve akıllı planı karşılaştırır.
+├── services/scheduler_service.py # Karbon duyarlı planı üretir, sürümler ve istasyon onaylarını kaydeder.
 ├── examples/carbon_plan.json    # Rapor girdilerinin çalıştırılabilir örneği.
 ├── auth_utils.py           # @role_required(...) yetki kontrol decorator'ını ve token'dan kullanıcı bilgisi okuyan yardımcı fonksiyonu içerir.
 ├── routes/
 │   ├── auth_routes.py      # /api/auth/register, /api/auth/login ve /api/auth/me endpoint'lerini yönetir.
+│   ├── user_routes.py      # Kullanıcı listesi, profil okuma ve güncelleme.
+│   ├── depot_routes.py     # Depo güç limitini okuma ve ayarlama.
+│   ├── carbon_routes.py    # Karbon yoğunluğu verisini içe aktarma.
+│   ├── schedule_routes.py  # Plan üretme, güncel planı çekme ve plan geçmişi.
 │   ├── station_routes.py   # İstasyon kaydı, listeleme, güç ve durum güncellemeleri.
 │   ├── vehicle_routes.py   # Araç kaydı, atama, listeleme, güncelleme ve arşivleme.
 │   ├── session_routes.py   # Olay gönderimi, oturum listesi ve ayrıntıları.
@@ -67,6 +74,38 @@ PORT=5001 python3 app.py
 
 ---
 
+## API Endpoint Özeti (23/23)
+
+Tablo önce sorumluya, sonra o kişinin geliştirme aşamasına göre sıralıdır. `#` sütunu proje önerisindeki numaradır. **Kerem 12**, **Yunus 11** endpoint'ten sorumludur. `(kendi)` ifadesi, rolün yalnızca kendi kayıtlarına erişebildiğini gösterir.
+
+| # | Method | Endpoint | Sorumlu (Yunus / Kerem) | İzinli Roller | Ne Yapar? |
+|---:|---|---|---|---|---|
+| 6 | `POST` | `/api/stations` | **Kerem** · Aşama 2 | admin | İstasyonu ve nominal gücünü kaydeder. |
+| 7 | `GET` | `/api/stations` | **Kerem** · Aşama 2 | admin, fleet_manager | İstasyonların durumunu ve güç limitlerini listeler. |
+| 8 | `PUT` | `/api/stations/{id}` | **Kerem** · Aşama 2 | admin | İstasyonun adını, durumunu veya gücünü günceller. |
+| 9 | `POST` | `/api/vehicles` | **Kerem** · Aşama 2 | admin, fleet_manager | Aracı, müsaitlik aralığını ve enerji ihtiyacını ekler. |
+| 10 | `GET` | `/api/vehicles` | **Kerem** · Aşama 2 | admin, fleet_manager | Araçları ve enerji taleplerini listeler. |
+| 19 | `PUT` | `/api/vehicles/{id}` | **Kerem** · Aşama 2 | admin, fleet_manager | Araç ihtiyacını, istasyonunu veya kalkış saatini günceller. |
+| 20 | `DELETE` | `/api/vehicles/{id}` | **Kerem** · Aşama 2 | admin, fleet_manager | Aracı arşivler, geçmiş oturumlarını korur. |
+| 14 | `POST` | `/api/sessions/events` | **Kerem** · Aşama 3 | station | START ve STOP olaylarını tekrar güvenli biçimde oturumla eşleştirir. |
+| 21 | `GET` | `/api/sessions` | **Kerem** · Aşama 3 | admin, fleet_manager, station (kendi) | Bekleyen, aktif ve kapalı oturumları listeler. |
+| 22 | `GET` | `/api/sessions/{id}` | **Kerem** · Aşama 3 | admin, fleet_manager, station (kendi) | Oturumun sayaç ölçümlerini ve olay kimliklerini gösterir. |
+| 15 | `GET` | `/api/reports/carbon` | **Kerem** · Aşama 4 | admin, fleet_manager | Hemen şarj ile akıllı şarjın emisyonlarını karşılaştırır. |
+| 16 | `GET` | `/api/statistics` | **Kerem** · Aşama 4 | admin, fleet_manager | Toplam kWh, oturum ve tekrar sayılarını verir. |
+| 1 | `POST` | `/api/auth/register` | **Yunus** · Aşama 1 | herkese açık | Admin olmayan kullanıcı kaydeder. |
+| 2 | `POST` | `/api/auth/login` | **Yunus** · Aşama 1 | herkese açık | Kimliği doğrular ve imzalı JWT verir. |
+| 3 | `GET` | `/api/users` | **Yunus** · Aşama 2 | admin | Tüm kullanıcı hesaplarını listeler. |
+| 4 | `GET` | `/api/users/{id}` | **Yunus** · Aşama 2 | admin, fleet_manager (kendi), station (kendi) | Yetkili olunan kullanıcı profilini gösterir. |
+| 5 | `PUT` | `/api/users/{id}` | **Yunus** · Aşama 2 | admin, fleet_manager (kendi), station (kendi) | Yalnızca ad ve parolayı günceller. |
+| 11 | `POST` | `/api/carbon-intensity` | **Yunus** · Aşama 2 | admin, fleet_manager | Zaman dönemlerine göre karbon yoğunluğunu içe aktarır. |
+| 17 | `GET` | `/api/depot` | **Yunus** · Aşama 2 | admin, fleet_manager | Deponun güç limitini gösterir. |
+| 18 | `PUT` | `/api/depot` | **Yunus** · Aşama 2 | admin | Deponun güç limitini kW olarak ayarlar. |
+| 12 | `POST` | `/api/schedules/generate` | **Yunus** · Aşama 3 | admin, fleet_manager | Karbon duyarlı, sürümlü yeni plan üretir ve yayımlar. |
+| 13 | `GET` | `/api/schedules/{station_id}` | **Yunus** · Aşama 3 | admin, fleet_manager, station (kendi) | Güncel planı verir. İstasyonun kendi isteği planı onaylar. |
+| 23 | `GET` | `/api/schedules/history` | **Yunus** · Aşama 3 | admin, fleet_manager, station (kendi) | Plan geçmişini istasyon ve sürüme göre listeler. |
+
+---
+
 ## Geliştirme Aşamaları ve İlerleme Durumu
 
 ### Yunus Recepoğlu (`23118080019`) — Auth, Depot, Carbon & Scheduler
@@ -75,8 +114,8 @@ PORT=5001 python3 app.py
 
 
 * \[x\] **AŞAMA 1 — Çekirdek Altyapı, Auth & RBAC:** Flask kurulumu, SQLite/PostgreSQL uyumlu yapı, `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/health` ve `@role_required` decorator'ı. ✅
-* \[ \] **AŞAMA 2 — Kullanıcılar, Depo Limiti ve Karbon Verisi:** `GET/PUT /api/users`, `GET/PUT /api/depot`, `POST /api/carbon-intensity`.
-* \[ \] **AŞAMA 3 — Karbon Duyarlı Zamanlayıcı (Scheduler & Versioning):** `POST /api/schedules/generate`, `GET /api/schedules/{station_id}`, `GET /api/schedules/history` (`plan_version`, `expires_at`, `shortfall`).
+* \[x\] **AŞAMA 2 — Kullanıcılar, Depo Limiti ve Karbon Verisi:** `GET/PUT /api/users`, `GET/PUT /api/depot`, `POST /api/carbon-intensity`. ✅
+* \[x\] **AŞAMA 3 — Karbon Duyarlı Zamanlayıcı (Scheduler & Versioning):** `POST /api/schedules/generate`, `GET /api/schedules/{station_id}`, `GET /api/schedules/history` (`plan_version`, `expires_at`, `shortfall`). ✅
 * \[ \] **AŞAMA 4 — Kesinti Simülasyonu ve Eski Plan Reddi:** Kalkış saati değişimi sonrası istasyonun eski sürümü reddedip güncel planı çekmesinin test edilmesi.
 * \[ \] **AŞAMA 5 — Entegrasyon ve Dokümantasyon:** PostgreSQL entegrasyonu, uçtan uca test ve OpenAPI/Swagger.
 

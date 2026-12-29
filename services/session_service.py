@@ -3,7 +3,25 @@
 from werkzeug.exceptions import Conflict, Forbidden, NotFound
 
 from extensions import db
-from models import Session, SessionEvent, Vehicle, as_utc
+from models import ChargingPlan, Session, SessionEvent, StationPlan, Vehicle, as_utc
+
+
+def _check_plan(station_id, vehicle_id, version, event_type, occurred_at):
+    """Sürüm bildiren istasyonun ölçümünü, olayın ait olduğu planla eşleştir."""
+    plan = db.session.scalar(db.select(StationPlan).where(
+        StationPlan.station_id == station_id,
+        StationPlan.plan_version == version,
+    ))
+    if plan is None or not any(row["vehicle_id"] == vehicle_id for row in plan.allocations):
+        raise Conflict("No matching plan allocation for this station and vehicle")
+
+    published = db.session.get(ChargingPlan, version)
+    if published is None or occurred_at < as_utc(published.created_at):
+        raise Conflict("Event predates the published plan")
+    # Geçerlilik, teslim anına değil başlangıç ölçümüne uygulanır. Bir STOP,
+    # geçerli bir oturum başladıktan sonra plan süresi dolsa da gelebilir.
+    if event_type == "START" and occurred_at >= as_utc(plan.expires_at):
+        raise Conflict("Session started after the plan expired")
 
 
 def reconcile_event(*, station_id, vehicle_id, session_id, event_id,
@@ -24,7 +42,6 @@ def reconcile_event(*, station_id, vehicle_id, session_id, event_id,
             id=session_id, station_id=station_id, vehicle_id=vehicle_id,
             plan_version=plan_version,
         )
-        db.session.add(session)
     else:
         # Daha sonra yapılan araç ataması eski oturumu başka istasyona taşımaz.
         if session.station_id != station_id:
@@ -42,6 +59,11 @@ def reconcile_event(*, station_id, vehicle_id, session_id, event_id,
             previous.retry_count += 1
             return session, previous, True
 
+    # Kayıtlı bir olay tekrarlanırsa yukarıda yalnızca tekrar sayısı artar.
+    # Önce STOP geldiyse geciken START'ın zamanını da ayrıca kontrol et.
+    if plan_version is not None:
+        _check_plan(station_id, vehicle_id, plan_version, event_type, occurred_at)
+
     if event_type == "START":
         session.started_at = occurred_at
         session.start_meter_kwh = meter_kwh
@@ -56,6 +78,7 @@ def reconcile_event(*, station_id, vehicle_id, session_id, event_id,
             raise Conflict("STOP meter is below START meter")
 
     # FK için oturumu önce yaz. İki kayıt aynı transaction içinde kalır.
+    db.session.add(session)
     db.session.flush()
     event = SessionEvent(
         event_id=event_id, session_id=session_id, event_type=event_type,

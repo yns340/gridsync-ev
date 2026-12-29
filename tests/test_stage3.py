@@ -9,7 +9,10 @@ from flask_jwt_extended import create_access_token
 from sqlalchemy import event
 
 from extensions import db, jwt
-from models import ROLE_ADMIN, ROLE_FLEET_MANAGER, ROLE_STATION, Session, SessionEvent, Station, Vehicle
+from models import (
+    ROLE_ADMIN, ROLE_FLEET_MANAGER, ROLE_STATION, ChargingPlan, Session, SessionEvent,
+    Station, StationPlan, Vehicle,
+)
 from routes.session_routes import session_bp
 
 
@@ -50,6 +53,7 @@ class Stage3Tests(unittest.TestCase):
             available_from=datetime(2026, 12, 25, 14, tzinfo=timezone.utc),
             departure_time=datetime(2026, 12, 25, 20, tzinfo=timezone.utc),
         ))
+        self.publish(2, "S1", 1)
         db.session.commit()
         self.session_id = str(uuid4())
         self.start = {
@@ -62,6 +66,21 @@ class Stage3Tests(unittest.TestCase):
             **self.start, "event_id": str(uuid4()), "event_type": "STOP",
             "meter_kwh": 118.125, "occurred_at": "2026-12-25T17:00:00Z",
         }
+
+    def publish(self, version, station_id, vehicle_id):
+        created = datetime(2026, 12, 25, 14, tzinfo=timezone.utc)
+        expires = datetime(2026, 12, 25, 16, tzinfo=timezone.utc)
+        db.session.add(ChargingPlan(
+            plan_version=version, depot_limit_kw=22, created_at=created, expires_at=expires,
+            total_scheduled_kwh=18, total_shortfall_kwh=0, shortfall_details={},
+            reserved_from_versions=[],
+        ))
+        db.session.flush()
+        db.session.add(StationPlan(
+            plan_version=version, station_id=station_id, expires_at=expires,
+            acknowledged_at=created, allocations=[{"vehicle_id": vehicle_id, "energy_kwh": 18}],
+            scheduled_kwh=18, shortfall_kwh=0,
+        ))
 
     def request_api(self, payload=None, status=200, actor: str | None = "S1", suffix=""):
         method = "GET" if payload is None else "POST"
@@ -93,6 +112,32 @@ class Stage3Tests(unittest.TestCase):
         self.assertEqual(len(detail["events"]), 2)
         self.assertEqual({e["event_type"]: e["retry_count"] for e in detail["events"]},
                          {"START": 0, "STOP": 1})
+
+    def test_unknown_version_wrong_station_or_wrong_vehicle(self):
+        self.publish(3, "S2", 1)
+        self.publish(4, "S1", 2)
+        db.session.commit()
+        for version in (99, 3, 4):
+            for event in (self.start, self.stop):
+                with self.subTest(version=version, kind=event["event_type"]):
+                    self.request_api(dict(event, plan_version=version), 409)
+        self.assertEqual(Session.query.count(), 0)
+        self.assertEqual(SessionEvent.query.count(), 0)
+
+    def test_delayed_events_use_historical_version_and_measurement_time(self):
+        self.publish(3, "S1", 1)
+        db.session.commit()
+        early = "2026-12-25T13:59:59Z"
+        self.request_api(dict(self.stop, occurred_at=early), 409)
+        self.request_api(dict(self.start, occurred_at=early), 409)
+        self.assertEqual(Session.query.count(), 0)
+        # STOP gerçekleştiğinde v2 süresi dolmuştu. Gerçek başlangıç geçerliydi.
+        self.request_api(self.stop, 201)
+        self.request_api(dict(self.start, occurred_at="2026-12-25T16:00:00Z"), 409)
+        self.assertEqual(Session.query.one().status, "PENDING")
+        self.assertEqual(SessionEvent.query.count(), 1)
+        self.assertEqual(self.request_api(self.start, 201)["session"]["energy_kwh"], 18)
+        self.assertTrue(self.request_api(self.start)["duplicate"])
 
     def test_start_then_stop_without_plan(self):
         start = self.start.copy()

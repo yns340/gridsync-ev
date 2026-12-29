@@ -155,7 +155,7 @@ Asıl uygulamada (`PORT=5001 python3 app.py`) adres <http://localhost:5001/api/d
 
 Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve 19–22** numaralı 12 uç noktayı kapsıyor. 7. sayfadaki iş bölümüne göre kesinti sonrasında oturum kayıtlarının toparlanmasını ben göstereceğim. Plan güncelleme ve eski sürümün reddi Yunus’un senaryosunda.
 
-**Sunum ve değerlendirme** — Uygulama için frontend geliştirmeyeceğiz. Bu 12 uç noktayı yalnızca Postman üzerinden göstereceğim. İstekleri, HTTP durum kodlarını, JSON yanıtlarını ve test sonuçlarını Postman’da inceleyeceğiz. Aşama 5’te de kesinti sonrasında aynı olayların tüketimi artırmadığını oturum ayrıntıları ve istatistikler üzerinden doğrulayacağız.
+**Sunum ve değerlendirme** — Bu 12 uç noktayı yalnızca Postman üzerinden göstereceğim. İstekleri, HTTP durum kodlarını, JSON yanıtlarını ve test sonuçlarını inceleyeceğiz. Kesinti sonrasında tekrarlanan olayların tüketimi artırmadığını oturum ayrıntılarından ve istatistiklerden doğrulayacağız.
 
 | Aşama | Uç nokta numaraları | Kapsam |
 |---|---|---|
@@ -169,23 +169,20 @@ Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve
 - [x] **Aşama 2 — İstasyon ve araç yönetimi.** Yedi API uç noktasıyla istasyon gücü ve durumu, araç ataması, enerji ihtiyacı ve kalkış saati yönetiliyor. Araç silindiğinde eski oturumlar korunuyor.
 - [x] **Aşama 3 — Şarj olaylarının eşleştirilmesi.** İstasyon olay gönderebiliyor, kendi oturumlarını listeleyip ayrıntılarını görebiliyor. `STOP` önce gelirse kayıt bekliyor. Aynı olay tekrar geldiğinde yalnızca tekrar sayısı artıyor.
 - [x] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/statistics` ölçülen tüketimi, oturum durumlarını ve tekrarları topluyor. `GET /api/reports/carbon` aynı plan sürümünde hemen şarj ile akıllı şarjın tahmini emisyonlarını karşılaştırıyor.
-- [ ] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyon simülatörüyle bağlantı kaybı, kaybolan yanıtlar, eşzamanlı istekler ve yeniden gönderim uçtan uca sınanacak. Oturumların ve raporların API dokümantasyonu tamamlanacak.
+- [x] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyonun çevrimdışı kuyruğu, kaybolan HTTP yanıtı, yeniden gönderim ve eşzamanlı istekler sınandı. Plan sürümü oturum ve karbon raporunda doğrulandı. Postman koleksiyonu ve API örnekleri güncellendi.
 
-#### Kerem’in son durumu · 25 Aralık 2026
+#### Kerem’in son durumu · 29 Aralık 2026
 
-**Aşama 4 tamamlandı.** Sorumlu olduğum 12 uç noktayı geçici PostgreSQL tablolarıyla sınadım. `START` ve `STOP` birer kez tekrarlandığında istatistikler tek kapalı oturum, iki tekrar ve 18 kWh gösterdi. Canlı planlayıcı bağlantısı henüz bekliyor. Ortak veritabanına örnek plan eklemedim.
+**Aşama 5 tamamlandı.** Geçici PostgreSQL üzerinde planlayıcının ürettiği sürümü istasyon teslim aldı. Aynı sürümle kapanan oturumda 18 kWh ölçüldü. Karbon raporunda 18 kWh için 300 g CO₂e/kWh yoğunlukla 5,4 kg CO₂e hesaplandı. Ortak veritabanına örnek veri eklenmedi.
 
-**Entegrasyon için hazırladıklarım**
+**Ortak Supabase kurulumu** — `gridsync_yunus` rolüne dış anahtar tanımlayabilmesi için yalnızca `gridsync.stations.id` sütununda `REFERENCES` yetkisi verildi. Tablo genelinde ek yetki gerekmiyor. `depot_config`, `carbon_intensities`, `charging_plans` ve `station_plans` tablolarını Yunus kendi rolüyle oluşturacak. Bu işlem tamamlanana kadar Kerem’in Postman sunucusunu kullanın. Ortak veritabanında `app.py` eksik tabloları çalıştıran rol adına otomatik oluşturur.
 
 - [Modellerde](models.py) `Station.id` ve `Vehicle.station_id` metin tipinde. İstasyon gücü `rated_power_kw`, araç ihtiyacı `required_energy_kwh` alanında tutuluyor. `available_from` ve `departure_time` UTC kullanıyor. Arşivli araçlar `archived_at` ile ayırt ediliyor.
-- [Oturum servisinde](services/session_service.py) `plan_version` isteğe bağlı. Aynı oturumun başlangıç ve bitişinde sürümün eşleşmesini kontrol ediyorum. Yayımlanmış bir planla eşleştirme henüz yapılmıyor.
-- `gridsync` şemasındaki dört operasyonel tabloya `carbon_report_inputs` eklendi. [İzin betiği](sql/gridsync_access.sql) iki geliştiriciye karşılıklı veri erişimi sağlıyor. Bu tablolara dış anahtar ekleneceğinde ilgili sütunların [`REFERENCES` yetkisini](https://www.postgresql.org/docs/current/ddl-priv.html) ayrıca kontrol edeceğim.
+- [Oturum servisi](services/session_service.py) sürüm gönderildiğinde yayımlanmış plandaki istasyon ve araç eşleşmesini kontrol eder. [Rapor servisi](services/report_service.py) her sürümün hesaplama girdilerini `carbon_report_inputs` tablosundan okur.
 
-**Sıradaki işim Aşama 5.** Kesinti ve yeniden gönderim senaryolarını istasyon simülatörüyle göstereceğim. Planlayıcı hazır olduğunda aşağıdaki rapor bağlantısını gerçek bir plan sürümüyle birlikte sınayacağız.
+#### Kerem’in Postman testleri · Aşama 2–5
 
-#### Kerem’in Postman testleri · Aşama 2–4
-
-[Postman koleksiyonu](postman/Kerem.postman_collection.json) 12 uç noktayı 24 istek ve 43 kontrolle sınar. [Yerel test sunucusu](postman/kerem.py) aynı Flask modüllerini kullanır. Sadece bu test için üretilen JWT’ler ve iki örnek plan sayesinde giriş, plan üretme veya karbon verisi yükleme isteği gönderilmez. Testler PostgreSQL’de tek bağlantıya özel geçici tablolarda çalışır. Ortak `gridsync` tablolarına kayıt eklenmez.
+[Postman koleksiyonu](postman/Kerem.postman_collection.json) 12 uç noktayı tur başına 28 istek ve 51 kontrolle sınar. [Yerel test sunucusu](postman/kerem.py) aynı Flask modüllerini kullanır. Test için oluşturulan JWT’ler ve iki örnek plan sayesinde giriş, plan üretme veya karbon verisi yükleme isteği gönderilmez. Testler PostgreSQL’de tek bağlantıya özel geçici tablolarda çalışır. Ortak `gridsync` tablolarına kayıt eklenmez.
 
 1. Proje kökünde PostgreSQL bağlantısı ayarlıyken PowerShell’de `.\.venv\Scripts\python.exe -m postman.kerem` çalıştırın. Terminalde `Postman hazır` yazınca sunucuyu açık bırakın.
 2. Postman masaüstünde **Import** ile `postman/Kerem.postman_collection.json` ve sunucunun oluşturduğu `instance/kerem.postman_environment.json` dosyalarını içe aktarın. **GridSync EV - Kerem (local)** ortamını seçin. Ortam dosyasını paylaşmayın.
@@ -198,8 +195,10 @@ Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve
 | Sırasız ve tekrar eden olaylar | `STOP → STOP → START → START` sonunda bir kapalı oturum, iki özgün olay ve iki tekrar olmalı. Aynı kimlikle farklı sayaç değeri 409 dönmeli. |
 | Arşiv ve tüketim | Arşivlenen araç aktif listeden çıkmalı. Geçmiş oturum korunmalı. İstasyon toplamı tam `118,125 − 100,125 = 18 kWh` artmalı. |
 | Örnek karbon raporu | Eşit 10 kWh için fark 4 kg CO₂e olmalı. 2,5 kWh açık olan planda tasarruf `null` olmalı. |
+| Kayıp HTTP yanıtı | `ST-01` için 1 kapalı oturum, 2 özgün olay, 1 tekrar ve 10 kWh görülmeli. |
+| Geçersiz plan | Olmayan bir sürümle veya süresi dolduktan sonra başlatılan oturum `409` dönmeli. İstatistikler değişmemeli. |
 
-**25 Aralık 2026 tarihli sonuç** — Newman ile art arda iki turda 48 istek ve 86 kontrol başarılı oldu. Bu sayılar sıralı API testlerine aittir. Gerçek bağlantı kesintisi, eşzamanlı istekler ve canlı planlayıcıyla entegrasyon ayrıca sınanacak.
+**29 Aralık 2026 tarihli sonuç** — Newman ile art arda iki turda 56 istek ve 102 kontrol başarılı oldu. Kayıp yanıt senaryosu sunucu her açıldığında bir kez çalışır. Koleksiyonun her turu bu oturumun sonucunu yeniden denetler.
 
 Geliştirme sırasında aynı koleksiyonu komut satırından da sınamak isterseniz test sunucusu açıkken ikinci bir terminalde aşağıdaki komutu çalıştırın. Bu isteğe bağlı adım Node.js gerektirir. Sonuç dosyası Git dışında kalır.
 
@@ -234,7 +233,7 @@ PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken 
 
 ### Aşama 1 kontrolleri
 
-Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel testleri çalıştırın. Bu testler, ortak verileri etkilememek için geçici dosyalar ve bellekte SQLite kullanır. Uygulamanın çalışma ortamı PostgreSQL'dir.
+Sanal ortam etkinken `python -m unittest discover -s tests -v` komutuyla yerel testleri çalıştırın. Birim testleri geçici dosyalar ve bellekte SQLite kullanır. Aşama 5 entegrasyon testleri ayrı bir yerel PostgreSQL sunucusu başlatır. Uygulamanın çalışma ortamı PostgreSQL'dir.
 
 Supabase üzerinde bir işlem içinde önce duruş, sonra başlangıç sayaç verileri kaydedildi. Oturum `PENDING` durumundan `CLOSED` durumuna geçti. Aynı `event_id` ile ikinci kayıt reddedildi ve deneme verileri geri alındı. Gelen iletileri oturumlarla eşleştirecek API, Aşama 3 kapsamındadır.
 
@@ -289,7 +288,7 @@ PostgreSQL'de güncelleme ve arşivleme, ilgili satırı işlem sonuna kadar `FO
 
 ### Örnek — STOP önce teslim ediliyor
 
-Aracın kimliğinin `1` olduğunu varsayalım. Aşağıdaki istekleri aynı istasyonun JWT'siyle `POST /api/sessions/events` adresine gönderin.
+Aracın kimliğinin `1` olduğunu varsayalım. Bu örnekte plan sürümü belirtilmiyor. Aşağıdaki istekleri aynı istasyonun JWT'siyle `POST /api/sessions/events` adresine gönderin.
 
 1. Şarj bitişi önce ulaşır. Sunucu `201` döner ve oturum `PENDING` olur. Aynı isteği tekrar gönderince `200`, `duplicate: true` ve `retry_count: 1` döner.
 
@@ -300,8 +299,7 @@ Aracın kimliğinin `1` olduğunu varsayalım. Aşağıdaki istekleri aynı ista
      "event_type": "STOP",
      "vehicle_id": 1,
      "occurred_at": "2026-12-25T20:00:00+03:00",
-     "meter_kwh": 118.125,
-     "plan_version": 2
+     "meter_kwh": 118.125
    }
    ```
 
@@ -314,12 +312,13 @@ Aracın kimliğinin `1` olduğunu varsayalım. Aşağıdaki istekleri aynı ista
      "event_type": "START",
      "vehicle_id": 1,
      "occurred_at": "2026-12-25T18:00:00+03:00",
-     "meter_kwh": 100.125,
-     "plan_version": 2
+     "meter_kwh": 100.125
    }
    ```
 
 `START` önce gelirse oturum `ACTIVE` olur. Her iki ölçüm gelene kadar `energy_kwh` değeri `null` kalır. `plan_version` isteğe bağlıdır ve iki olayda da aynı olmalıdır. Saat dilimi zorunludur. Ölçüm zamanı `occurred_at`, sunucunun teslim alma zamanı `received_at` alanında tutulur.
+
+Sürüm gönderilirse o planda istasyon ve araca enerji ayrılmış olmalıdır. İki ölçüm de planın yayımlanma anından önce olamaz. `START` planın süresi dolmadan gerçekleşmelidir. Geçerli bir başlangıcın `STOP` ölçümü daha sonra gerçekleşebilir. Kesinti sırasında yeni bir sürüm yayımlanırsa sunucu gecikmiş ölçümleri olayda belirtilen sürümle karşılaştırır.
 
 PostgreSQL aynı araç için gelen işlemleri araç satırını kilitleyerek sıralar. Oturum ve olay tek işlemde kaydedilir. Aynı kimlikle farklı içerik, aynı oturumda aynı tür için ikinci kimlik, azalan sayaç veya başlangıçtan önceki bitiş zamanı `409` döndürür. Böyle bir istekte oturum, olay ve tekrar sayısı değişmez.
 
@@ -341,7 +340,7 @@ Varsayılan kapsam tüm filodur. Tek istasyon için `GET /api/statistics?station
 
 En yüksek yayımlanmış sürümü okumak için parametresiz çağırın. Geçmiş bir plan için `GET /api/reports/carbon?plan_version=2` kullanın. İlgili sürüm veya henüz hiçbir plan yoksa `404` döner. Kayıtlı plan limitleri ya da zaman aralıkları tutarsızsa `409` döner.
 
-**Planlayıcıyla bağlantı.** Rapor tek depo için her `plan_version` değerini ayrı tutar. Planlayıcı, planı yayımladığı veritabanı işlemi içinde, commit öncesinde [örnek girdideki](examples/carbon_plan.json) biçimle aşağıdaki çağrıyı yapabilir.
+**Planlayıcıyla bağlantı** — Rapor tek depo için her `plan_version` değerini ayrı tutar. [Planlayıcı](services/scheduler_service.py), planı yayımladığı veritabanı işlemi içinde, commit öncesinde [örnek girdideki](examples/carbon_plan.json) biçimle aşağıdaki çağrıyı yapar.
 
 ```python
 from services.report_service import record_report_input
@@ -360,3 +359,19 @@ Fonksiyon kendi başına commit yapmaz. Plan geri alınırsa rapor girdisi de ge
 ### Testler
 
 Sanal ortamda `python -m unittest discover -s tests -v` komutu yerel testleri çalıştırır. Yalnızca Aşama 4 için `python -m unittest discover -s tests -p "test_*report*.py" -v` ve `python -m unittest discover -s tests -p "test_statistics.py" -v` komutlarını kullanabilirsiniz. Örnek JSON ortak veritabanına otomatik yüklenmez.
+
+## Aşama 5 — Kesintiden sonra oturum kurtarma
+
+1. [İstasyon simülatörü](simulator/session_recovery.py) çevrimdışıyken 100 ve 110 kWh ölçümlerini [yerel kuyruğa](simulator/session_outbox.py) yazar. İstasyon başına tek gönderici vardır. Kuyruk yerel SQLite dosyasında tutulur. JWT dosyaya yazılmaz.
+2. Gönderici `START` isteğini Flask’a iletir ve ilk HTTP yanıtını okumadan bağlantıyı kapatır. Kuyruğu yeniden açtığında iki ölçüm de hâlâ bekler. Aynı kimliklerle tekrar gönderir. Yalnızca oturum ve olay kimlikleri eşleşen başarılı bir yanıt aldığında ilgili ölçümü kuyruktan siler.
+3. Postman’da **Aşama 5** klasörünü açın. **#22** ile başlangıç olayında `retry_count=1`, bitişte `retry_count=0` olduğunu görün. **#14** ile iki geçersiz başlangıcın reddedildiğini, **#16** ile istasyon tüketiminin `110 − 100 = 10 kWh` kaldığını doğrulayın.
+
+### Eşzamanlılık ve plan entegrasyonu
+
+[PostgreSQL testleri](tests/test_session_postgresql.py) tek oturum için 20 ayrı bağlantıdan 10 başlangıç ve 10 bitiş isteği gönderir. İki olay ilk kez kaydedilir (`201`), 18 tekrar onaylanır (`200`). Bir kapalı oturum ve 18 kWh tüketim oluşur. Aynı olay kimliğiyle iki farklı sayaç değeri yarışırsa biri kaydedilir, diğeri `409` alır. Ayrı bir test plan üretiminden başlayıp oturum ve karbon raporunun sürümünü karşılaştırır.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_session_postgresql.py" -v
+```
+
+Testler geçici bir veri dizininde yalnızca yerel bağlantı kabul eden bir PostgreSQL sunucusu başlatır ve sonunda kapatır. Ortak `.env` bağlantısı kullanılmaz. `postgres`, `initdb` ve `pg_ctl` bulunamazsa bu testler atlanır. Gerekirse `PG_BIN` ortam değişkenini PostgreSQL kurulumunun `bin` dizinine ayarlayın.

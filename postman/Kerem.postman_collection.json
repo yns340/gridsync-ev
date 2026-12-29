@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "GridSync EV · Kerem | Aşama 2–4",
+    "name": "GridSync EV · Kerem | Aşama 2–5",
     "description": "Yalnızca #6–10, #14–16 ve #19–22. Proje kökünde python -m postman.kerem çalıştırın. instance/kerem.postman_environment.json ortamını seçip koleksiyonun tamamını sırayla çalıştırın. Bütün veriler bu sunucunun geçici PostgreSQL tablolarına yazılır. Planlar örnek girdilerdir.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -851,6 +851,152 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aşama 5 · Kesinti, kayıp yanıt ve plan doğrulaması",
+      "item": [
+        {
+          "name": "#22 · Kaybolan ilk yanıtın ardından aynı START kimliği yalnızca bir kez tekrarlandı",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{recoveryToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{recoverySessionId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Kaybolan ilk yanıtın ardından aynı START kimliği yalnızca bir kez tekrarlandı\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: pm.environment.get('recoverySessionId'), station_id: 'ST-01', plan_version: 1, status: 'CLOSED', energy_kwh: 10 });",
+                  "    pm.expect(data.events).to.have.lengthOf(2);",
+                  "    pm.expect(data.events[0]).to.include({ event_id: pm.environment.get('recoveryStartId'), event_type: 'START', retry_count: 1, meter_kwh: 100 });",
+                  "    pm.expect(data.events[1]).to.include({ event_id: pm.environment.get('recoveryStopId'), event_type: 'STOP', retry_count: 0, meter_kwh: 110 });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Yayımlanmamış plan reddedildi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{recoveryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{$guid}}\",\n  \"event_id\": \"{{$guid}}\",\n  \"vehicle_id\": {{recoveryVehicleId}},\n  \"event_type\": \"START\",\n  \"occurred_at\": \"2026-12-25T16:00:00Z\",\n  \"meter_kwh\": 100,\n  \"plan_version\": 9999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Yayımlanmamış plan reddedildi\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.error).to.include('plan allocation');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#14 · Süresi dolmuş planla yeni bir oturum başlatılamaz",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{recoveryToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{$guid}}\",\n  \"event_id\": \"{{$guid}}\",\n  \"vehicle_id\": {{recoveryVehicleId}},\n  \"event_type\": \"START\",\n  \"occurred_at\": \"2026-12-25T17:00:01Z\",\n  \"meter_kwh\": 100,\n  \"plan_version\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Süresi dolmuş planla yeni bir oturum başlatılamaz\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.error).to.include('expired');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#16 · ST-01 için tek kapalı oturum, 10 kWh ve bir tekrar korundu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/statistics?station_id=ST-01"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ST-01 için tek kapalı oturum, 10 kWh ve bir tekrar korundu\", () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.eql({ total_kwh: 10, closed_sessions: 1, active_sessions: 0, pending_sessions: 0, retries: 1 });",
+                  "});"
                 ]
               }
             }

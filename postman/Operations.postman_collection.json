@@ -1,0 +1,674 @@
+{
+  "info": {
+    "name": "GridSync EV · Planlama ve oturum mutabakatı | #24–26",
+    "description": "Boş ve izole PostgreSQL ortamıyla çalıştırın. Admin, filo yöneticisi ve OPS-01 istasyonu için test sunucusunun oluşturduğu ortamı seçin. Tüm klasörleri sırayla tek tur çalıştırın. Tekrarlamak için test sunucusunu yeniden başlatıp yeni ortamı içe aktarın. Her adım, önceki HTTP yanıtlarındaki kimlikleri kullanır.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Hazırlık · Araç, istasyon, depo ve karbon yoğunluğu",
+      "item": [
+        {
+          "name": "#6 · OPS-01 istasyonu 22 kW güçle oluşturuldu",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const hour = 60 * 60 * 1000;",
+                  "const arrival = Date.now() + hour;",
+                  "pm.variables.set('arrival', new Date(arrival).toISOString());",
+                  "pm.variables.set('departure', new Date(arrival + 2 * hour).toISOString());",
+                  "for (const key of ['jobKey', 'sessionId', 'startId', 'resolutionId']) {",
+                  "    pm.variables.set(key, pm.variables.replaceIn('{{$guid}}'));",
+                  "}",
+                  "pm.variables.set('pollCount', 0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('OPS-01 istasyonu 22 kW güçle oluşturuldu', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ id: 'OPS-01', rated_power_kw: 22 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"OPS-01\",\n  \"name\": \"Operasyon istasyonu\",\n  \"rated_power_kw\": 22\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#9 · Araç iki saat içinde 10 kWh talep ediyor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Araç iki saat içinde 10 kWh talep ediyor', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.be.a('number').above(0);",
+                  "    pm.expect(data).to.include({ station_id: 'OPS-01', required_energy_kwh: 10 });",
+                  "    pm.expect(Date.parse(data.departure_time) - Date.parse(data.available_from)).to.equal(7200000);",
+                  "    pm.variables.set('vehicleId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/vehicles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plate_number\": \"OPS001\",\n  \"station_id\": \"OPS-01\",\n  \"required_energy_kwh\": 10,\n  \"available_from\": \"{{arrival}}\",\n  \"departure_time\": \"{{departure}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#18 · Depo limiti 22 kW olarak kaydedildi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Depo limiti 22 kW olarak kaydedildi', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.max_power_kw).to.equal(22);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/depot",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"max_power_kw\": 22\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#11 · İki saatlik tek karbon dönemi kaydedildi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('İki saatlik tek karbon dönemi kaydedildi', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.imported).to.equal(1);",
+                  "    pm.expect(data.periods[0].carbon_g_per_kwh).to.equal(300);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/carbon-intensity",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"start_time\": \"{{arrival}}\",\n  \"end_time\": \"{{departure}}\",\n  \"carbon_g_per_kwh\": 300,\n  \"source\": \"postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Planlama · Arka plan işi ve uygulama onayı",
+      "item": [
+        {
+          "name": "#12 · Sunucu planlama isteğini kabul edip takip adresini döndürdü",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Sunucu planlama isteğini kabul edip takip adresini döndürdü', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.exist;",
+                  "    pm.expect(data.status).to.be.oneOf(['QUEUED', 'RUNNING', 'SUCCEEDED']);",
+                  "    pm.expect(data).to.have.property('plan_version');",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include('/api/schedule-jobs/' + data.id);",
+                  "    pm.variables.set('jobId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Prefer",
+                "value": "respond-async"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{jobKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/schedules/generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"validity_minutes\": 240\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#26 · İş kimliği aynı kaldı ve durum geçerli",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('İş kimliği aynı kaldı ve durum geçerli', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.equal(pm.variables.get('jobId'));",
+                  "    if (data.status === 'QUEUED' || data.status === 'RUNNING') {",
+                  "        const count = Number(pm.variables.get('pollCount'));",
+                  "        if (count >= 15) {",
+                  "            pm.execution.setNextRequest(null);",
+                  "            pm.expect.fail('İş 15 tekrarda tamamlanmadı');",
+                  "        }",
+                  "        pm.variables.set('pollCount', count + 1);",
+                  "        setTimeout(() => pm.execution.setNextRequest(pm.info.requestId), 250);",
+                  "    } else {",
+                  "        if (data.status !== 'SUCCEEDED') pm.execution.setNextRequest(null);",
+                  "        pm.expect(data.status).to.equal('SUCCEEDED');",
+                  "        pm.expect(data.plan_version).to.be.a('number').above(0);",
+                  "        pm.variables.set('planVersion', data.plan_version);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/schedule-jobs/{{jobId}}"
+          }
+        },
+        {
+          "name": "#13 · İstasyon üretilen planı ve doğru araca ait tahsisi aldı",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('İstasyon üretilen planı ve doğru araca ait tahsisi aldı', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ station_id: 'OPS-01', plan_version: pm.variables.get('planVersion'), is_expired: false });",
+                  "    pm.expect(data.allocations).to.have.lengthOf(1);",
+                  "    pm.expect(data.allocations[0]).to.include({ vehicle_id: pm.variables.get('vehicleId'), energy_kwh: 10 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/schedules/OPS-01"
+          }
+        },
+        {
+          "name": "#25 · İstasyon uyguladığı sürümü onayladı",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('İstasyon uyguladığı sürümü onayladı', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ station_id: 'OPS-01', plan_version: pm.variables.get('planVersion') });",
+                  "    pm.expect(Number.isFinite(Date.parse(data.applied_at))).to.equal(true);",
+                  "    pm.variables.set('appliedAt', data.applied_at);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations/OPS-01/applied-plan",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_version\": {{planVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#25 · Yinelenen onay ilk uygulama zamanını korudu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Yinelenen onay ilk uygulama zamanını korudu', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ station_id: 'OPS-01', plan_version: pm.variables.get('planVersion'), applied_at: pm.variables.get('appliedAt') });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations/OPS-01/applied-plan",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_version\": {{planVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#25 · Yönetici istasyon adına onay veremez",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/stations/OPS-01/applied-plan",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_version\": {{planVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mutabakat · Eksik sayaç olayı ve sonuçların doğrulanması",
+      "item": [
+        {
+          "name": "#14 · Yayımlanan planla 100 kWh sayaç değerinde oturum açıldı",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Yayımlanan planla 100 kWh sayaç değerinde oturum açıldı', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.event_id).to.equal(pm.variables.get('startId'));",
+                  "    pm.expect(data.session).to.include({ id: pm.variables.get('sessionId'), status: 'ACTIVE', plan_version: pm.variables.get('planVersion'), start_meter_kwh: 100 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/events",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{sessionId}}\",\n  \"event_id\": \"{{startId}}\",\n  \"vehicle_id\": {{vehicleId}},\n  \"event_type\": \"START\",\n  \"occurred_at\": \"{{arrival}}\",\n  \"meter_kwh\": 100,\n  \"plan_version\": {{planVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#24 · Eksik STOP kaydı oturumu 10 kWh ile kapattı",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Eksik STOP kaydı oturumu 10 kWh ile kapattı', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ resolution_id: pm.variables.get('resolutionId'), duplicate: false });",
+                  "    pm.expect(data.session).to.include({ status: 'CLOSED', energy_kwh: 10 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{sessionId}}/resolutions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution_id\": \"{{resolutionId}}\",\n  \"event_type\": \"STOP\",\n  \"occurred_at\": \"{{departure}}\",\n  \"meter_kwh\": 110,\n  \"reason\": \"Eksik bitiş ölçümü\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#24 · Aynı çözüm ikinci kez tüketim eklemedi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Aynı çözüm ikinci kez tüketim eklemedi', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ resolution_id: pm.variables.get('resolutionId'), duplicate: true });",
+                  "    pm.expect(data.session).to.include({ status: 'CLOSED', energy_kwh: 10 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{sessionId}}/resolutions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution_id\": \"{{resolutionId}}\",\n  \"event_type\": \"STOP\",\n  \"occurred_at\": \"{{departure}}\",\n  \"meter_kwh\": 110,\n  \"reason\": \"Eksik bitiş ölçümü\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#24 · İstasyon yönetici düzeltmesi yapamaz",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{stationToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sessions/{{sessionId}}/resolutions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resolution_id\": \"{{resolutionId}}\",\n  \"event_type\": \"STOP\",\n  \"occurred_at\": \"{{departure}}\",\n  \"meter_kwh\": 110,\n  \"reason\": \"Eksik bitiş ölçümü\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "#16 · İstatistiklerde tek kapalı oturum ve 10 kWh ölçüm var",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('İstatistiklerde tek kapalı oturum ve 10 kWh ölçüm var', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ total_kwh: 10, closed_sessions: 1, active_sessions: 0, pending_sessions: 0 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/statistics"
+          }
+        },
+        {
+          "name": "#15 · Aynı sürümde 10 kWh için tahmini emisyon 3 kg CO₂e",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Aynı sürümde 10 kWh için tahmini emisyon 3 kg CO₂e', () => {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data).to.include({ plan_version: pm.variables.get('planVersion'), comparable: true });",
+                  "    pm.expect(data.smart).to.include({ energy_kwh: 10, emissions_kg_co2e: 3 });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fleet_managerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/reports/carbon?plan_version={{planVersion}}"
+          }
+        }
+      ]
+    }
+  ]
+}

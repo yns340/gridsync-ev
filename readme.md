@@ -170,12 +170,13 @@ Proje önerisinin 2. ve 5. sayfalarına göre sorumluluğum **6–10, 14–16 ve
 - [x] **Aşama 3 — Şarj olaylarının eşleştirilmesi.** İstasyon olay gönderebiliyor, kendi oturumlarını listeleyip ayrıntılarını görebiliyor. `STOP` önce gelirse kayıt bekliyor. Aynı olay tekrar geldiğinde yalnızca tekrar sayısı artıyor.
 - [x] **Aşama 4 — Raporlama ve istatistikler.** `GET /api/statistics` ölçülen tüketimi, oturum durumlarını ve tekrarları topluyor. `GET /api/reports/carbon` aynı plan sürümünde hemen şarj ile akıllı şarjın tahmini emisyonlarını karşılaştırıyor.
 - [x] **Aşama 5 — Entegrasyon ve kurtarma testleri.** İstasyonun çevrimdışı kuyruğu, kaybolan HTTP yanıtı, yeniden gönderim ve eşzamanlı istekler sınandı. Plan sürümü oturum ve karbon raporunda doğrulandı. Postman koleksiyonu ve API örnekleri güncellendi.
+- [x] **Aşama 5 sonrası ek çalışma — #24–26.** Yönetici düzeltmesi, istasyonun planı uygulama bildirimi ve asenkron planlama durumu [ayrı bir Postman koleksiyonunda](postman/Operations.postman_collection.json) birlikte sınandı. Önerideki 23 uç noktayla birlikte ana uygulamada 26 işlevsel uç nokta var.
 
 #### Kerem’in son durumu · 29 Aralık 2026
 
 **Aşama 5 tamamlandı.** Geçici PostgreSQL üzerinde planlayıcının ürettiği sürümü istasyon teslim aldı. Aynı sürümle kapanan oturumda 18 kWh ölçüldü. Karbon raporunda 18 kWh için 300 g CO₂e/kWh yoğunlukla 5,4 kg CO₂e hesaplandı. Ortak veritabanına örnek veri eklenmedi.
 
-**Ortak Supabase kurulumu** — `gridsync_yunus` rolüne dış anahtar tanımlayabilmesi için yalnızca `gridsync.stations.id` sütununda `REFERENCES` yetkisi verildi. Tablo genelinde ek yetki gerekmiyor. `depot_config`, `carbon_intensities`, `charging_plans` ve `station_plans` tablolarını Yunus kendi rolüyle oluşturacak. Bu işlem tamamlanana kadar Kerem’in Postman sunucusunu kullanın. Ortak veritabanında `app.py` eksik tabloları çalıştıran rol adına otomatik oluşturur.
+**Ortak Supabase kurulumu** — `gridsync_yunus` rolüne dış anahtar tanımlayabilmesi için yalnızca `gridsync.stations.id` sütununda `REFERENCES` yetkisi verildi. Tablo genelinde ek yetki gerekmiyor. `depot_config`, `carbon_intensities`, `charging_plans` ve `station_plans` tablolarını Yunus kendi rolüyle oluşturacak. Kerem’in ek tabloları `session_resolutions`, `applied_plans` ve `schedule_jobs`. Ortak kurulumdan bağımsız olarak üç yeni uç nokta yerel PostgreSQL ile denenebilir.
 
 - [Modellerde](models.py) `Station.id` ve `Vehicle.station_id` metin tipinde. İstasyon gücü `rated_power_kw`, araç ihtiyacı `required_energy_kwh` alanında tutuluyor. `available_from` ve `departure_time` UTC kullanıyor. Arşivli araçlar `archived_at` ile ayırt ediliyor.
 - [Oturum servisi](services/session_service.py) sürüm gönderildiğinde yayımlanmış plandaki istasyon ve araç eşleşmesini kontrol eder. [Rapor servisi](services/report_service.py) her sürümün hesaplama girdilerini `carbon_report_inputs` tablosundan okur.
@@ -229,7 +230,7 @@ npx --yes newman@6.2.3 run postman/Kerem.postman_collection.json -e instance/ker
 
 4. Bağlantı bilgisi parolayla birlikte yerel `.env` dosyasına kaydedilir. Boşsa `JWT_SECRET_KEY` üretilir. `.env` şifrelenmez. Bu dosyayı paylaşmayın ve Git'e eklemeyin. İki geliştiricinin yerel JWT anahtarları farklıysa her sunucuda ayrı giriş yapın.
 
-PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken tablo adını `gridsync.stations` gibi şemayla belirtin. `users` tablosunun sahibi Yunus olacaksa ilk uygulama açılışını kendi bağlantı ayarlarıyla Yunus yapmalıdır. `app.py` eksik tabloları ve admin yoksa varsayılan admini otomatik oluşturur. Ortak veritabanını kullanıma açmadan önce varsayılan yönetici parolasını değiştirin.
+PostgreSQL'de ORM sorguları `gridsync` şemasını kullanır. Ham SQL yazarken tablo adını `gridsync.stations` gibi şemayla belirtin. [Kurulum kodu](operations.py), iki proje rolüyle çalışırken her role yalnızca kendi eksik tablolarını kurar. Mevcut tabloların sahipliği değişmez. Sıfırdan kurulumda önce Kerem’in rolüyle `stations` oluşturulur ve Yunus’a `stations.id` için `REFERENCES` izni verilir. Ardından Yunus’un rolüyle `users` ve planlama tabloları kurulur. Yönetici hesabı yoksa bu aşamada oluşturulur. Ortak veritabanını kullanıma açmadan önce varsayılan yönetici parolasını değiştirin.
 
 ### Aşama 1 kontrolleri
 
@@ -375,3 +376,55 @@ Sanal ortamda `python -m unittest discover -s tests -v` komutu yerel testleri ç
 ```
 
 Testler geçici bir veri dizininde yalnızca yerel bağlantı kabul eden bir PostgreSQL sunucusu başlatır ve sonunda kapatır. Ortak `.env` bağlantısı kullanılmaz. `postgres`, `initdb` ve `pg_ctl` bulunamazsa bu testler atlanır. Gerekirse `PG_BIN` ortam değişkenini PostgreSQL kurulumunun `bin` dizinine ayarlayın.
+
+## Proje önerisine ek üç uç nokta
+
+| No | İstek | Kim kullanır? | Sonuç |
+|---|---|---|---|
+| 24 | `POST /api/sessions/{id}/resolutions` | Yönetici | Eksik veya yanlış sayaç ölçümünü gerekçesiyle düzeltir. |
+| 25 | `PUT /api/stations/{id}/applied-plan` | Yalnızca ilgili istasyon | Teslim alınan güncel planın uygulandığı zamanı kaydeder. |
+| 26 | `GET /api/schedule-jobs/{id}` | Yönetici veya işi başlatan filo yöneticisi | Planlama işinin durumunu ve başarılıysa üretilen sürümü döndürür. |
+
+### Postman ile uçtan uca gösterim
+
+1. PostgreSQL araçları ve proje bağımlılıkları kurulu olmalı. Proje kökünde `.\.venv\Scripts\python.exe -m postman.operations` çalıştırın. Yerel sunucu `127.0.0.1:5057` adresinde açılır. Ayrı işçi de otomatik başlar.
+2. Postman’a [Operations koleksiyonunu](postman/Operations.postman_collection.json) ve açılışta oluşturulan `instance/operations.postman_environment.json` dosyasını aktarın. **GridSync EV - Operations (local)** ortamını seçin. JWT içeren ortam dosyasını paylaşmayın.
+3. **Run collection** ile klasörleri sırayla tek tur çalıştırın. Koleksiyon istasyonu, araç talebini, depo limitini ve karbon dönemini API üzerinden kaydeder. Planlayıcı bu kayıtlardan bir sürüm üretir. İstasyon sürümü alıp uygular. Yönetici eksik bitiş ölçümünü tamamlar.
+4. **#16** ile tek kapalı oturumu ve 10 kWh tüketimi, **#15** ile aynı plan için tahmini 3 kg CO₂e değerini kontrol edin. İş henüz bitmediyse **#26** yeniden sorgulanır. Bu yüzden istek ve kontrol sayısı değişebilir.
+5. Sunucuyu `Ctrl+C` ile kapatın. Yerel küme, test kayıtları ve ortam dosyası temizlenir. Yeni bir tur için sunucuyu yeniden başlatıp yeni ortamı içe aktarın.
+
+Bu gösterimde yalnızca kullanıcılar ve kısa ömürlü JWT’ler önceden hazırlanır. İstasyon, araç, plan, rapor ve ölçümler aynı PostgreSQL kümesinde gerçek servislerden geçer. İstemci ve işçi ayrı bağlantılar kullanır. Ortak Supabase bağlantısı gerekmez.
+
+### #24 · Yönetici düzeltmesi
+
+Oturum UUID’sini yola yazın. Örneğin başlangıç sayacı 100 kWh olan bir oturumun eksik bitiş ölçümünü şu gövdeyle bildirebilirsiniz.
+
+```json
+{
+  "resolution_id": "04bbf57b-42b4-48fe-a05c-05b03413c8d4",
+  "event_type": "STOP",
+  "occurred_at": "2026-12-25T17:00:00Z",
+  "meter_kwh": 110,
+  "reason": "İstasyon kayıt defterinden doğrulanan bitiş ölçümü"
+}
+```
+
+İlk kayıt `201`, aynı yönetici ve aynı içerikle tekrar `200` döner. Aynı kimliği farklı verilerle kullanmak, bitişi başlangıçtan önceye almak veya sayacı geriye götürmek `409` döndürür. Ham istasyon olayları saklanır. Düzeltme kaydı yöneticiyi, gerekçeyi, zamanı ve önceki/yeni değerleri içerir. İstatistikler düzeltilmiş oturumdan hesaplanır. Geç gelen bir ölçüm yönetici kararının üzerine yazamaz.
+
+### #25 · Planın uygulanması
+
+İstasyon kendi JWT’siyle önce **#13** üzerinden planı alır. Bu işlem `acknowledged_at` alanını doldurur. Planı uyguladıktan sonra **#25** ile örneğin `{"plan_version": 3}` gönderir. İlk bildirimde kaydedilen `applied_at` yinelenen istekte korunur. Alınmamış, eskimiş veya süresi geçmiş sürüm `409` döndürür. Planlayıcının mevcut kapasite rezervasyon kuralları korunur.
+
+### #26 · Asenkron planlama
+
+Ana uygulamada API sunucusuna ek olarak aynı veritabanına bağlı ikinci bir terminalde işçiyi başlatın. Yukarıdaki yerel Postman gösteriminde bu adımı atlayın.
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app app schedule-worker
+```
+
+**#12** için `POST /api/schedules/generate` çağrısı varsayılan olarak senkron çalışıp `201` döner. Arka planda çalıştırmak için `Prefer: respond-async` başlığını ekleyin. Yanıt kaybolduğunda aynı isteği güvenle yinelemek için `Idempotency-Key` başlığına bir UUID yazın. İsteğe bağlı gövde örneği `{"validity_minutes": 240}`.
+
+- `202` yanıtındaki `Location` adresine **#26** ile GET isteği gönderin. `QUEUED` işçi beklediğini, `RUNNING` işlendiğini gösterir. Bu aşamada `Retry-After` başlığı tekrar sorgulama aralığını verir.
+- `SUCCEEDED` durumunda `plan_version` ile **#13** ve **#15** kontrol edilir. `FAILED` durumunda `error` alanı incelenir. Yeni bir iş başlatmak için yeni anahtar kullanılır.
+- İşçiler PostgreSQL’de `FOR UPDATE SKIP LOCKED` ile farklı işleri alır. Plan, rapor girdisi ve işin başarı durumu tek işlemde kaydedilir. İşçi kesintisinden sonra kilidi kalmamış ve beş dakikadır `RUNNING` durumundaki iş tekrar alınabilir.

@@ -59,6 +59,11 @@ def reconcile_event(*, station_id, vehicle_id, session_id, event_id,
             previous.retry_count += 1
             return session, previous, True
 
+        # Ham olay yokken bu ölçüm doluysa yönetici eksik kaydı tamamlamıştır.
+        reading_at = session.started_at if event_type == "START" else session.stopped_at
+        if reading_at is not None:
+            raise Conflict("Measurement already supplied by an administrator")
+
     # Kayıtlı bir olay tekrarlanırsa yukarıda yalnızca tekrar sayısı artar.
     # Önce STOP geldiyse geciken START'ın zamanını da ayrıca kontrol et.
     if plan_version is not None:

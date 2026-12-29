@@ -6,6 +6,7 @@ from werkzeug.security import generate_password_hash
 from config import Config
 from extensions import db, jwt
 from models import ROLE_ADMIN, User
+from operations import create_project_tables, register_operations
 from routes.auth_routes import auth_bp
 from routes.carbon_routes import carbon_bp
 from routes.depot_routes import depot_bp
@@ -68,14 +69,16 @@ def create_app(config_class=Config):
     app.register_blueprint(carbon_bp)
     app.register_blueprint(schedule_bp)
     app.register_blueprint(docs_bp)
+    register_operations(app)
 
     @app.get("/api/health")
     def health():
         return jsonify({"status": "ok"}), 200
 
     with app.app_context():
-        db.create_all()
-        seed_admin()
+        owns_users = create_project_tables()
+        if owns_users:
+            seed_admin()
 
     return app
 
